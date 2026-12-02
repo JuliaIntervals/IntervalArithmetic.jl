@@ -623,20 +623,9 @@ Base.promote_rule(::Type{Interval{T}}, ::Type{Interval{S}}) where {T<:NumTypes,S
 Base.promote_rule(::Type{Interval{T}}, ::Type{S}) where {T<:NumTypes,S<:Real} =
     Interval{promote_numtype(T, S)}
 
-Base.promote_rule(::Type{T}, ::Type{Interval{S}}) where {T<:Real,S<:NumTypes} =
-    Interval{promote_numtype(T, S)}
+Base.promote_rule(::Type{BigFloat}, ::Type{Interval{T}}) where {T<:NumTypes} =
+    Interval{promote_numtype(BigFloat, T)}
 
-# need explicit signatures to avoid method ambiguities
-for S ∈ (:Bool, :BigFloat)
-    @eval begin
-        Base.promote_rule(::Type{Interval{T}}, ::Type{$S}) where {T<:NumTypes} =
-            Interval{promote_numtype(T, $S)}
-        Base.promote_rule(::Type{$S}, ::Type{Interval{T}}) where {T<:NumTypes} =
-            Interval{promote_numtype($S, T)}
-    end
-end
-Base.promote_rule(::Type{Interval{T}}, ::Type{S}) where {T<:NumTypes,S<:AbstractIrrational} =
-    Interval{promote_numtype(T, S)}
 Base.promote_rule(::Type{T}, ::Type{Interval{S}}) where {T<:AbstractIrrational,S<:NumTypes} =
     Interval{promote_numtype(T, S)}
 
