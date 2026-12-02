@@ -142,21 +142,10 @@ Interval(x::ExactReal) = Interval{promote_numtype(numtype(x.value), numtype(x.va
 
 Base.convert(::Type{T}, x::ExactReal) where {T<:Real} = convert(T, x.value)
 
-Base.promote_rule(::Type{T}, ::Type{ExactReal{S}}) where {T<:Real,S<:Real} =
-    promote_type(T, S)
 Base.promote_rule(::Type{ExactReal{T}}, ::Type{S}) where {T<:Real,S<:Real} =
     promote_type(T, S)
-# needed to resolve method ambiguities
-Base.promote_rule(::Type{ExactReal{T}}, ::Type{Bool}) where {T<:Real} =
-    promote_type(T, Bool)
 Base.promote_rule(::Type{Bool}, ::Type{ExactReal{T}}) where {T<:Real} =
     promote_type(Bool, T)
-Base.promote_rule(::Type{ExactReal{T}}, ::Type{BigFloat}) where {T<:Real} =
-    promote_type(T, BigFloat)
-Base.promote_rule(::Type{BigFloat}, ::Type{ExactReal{T}}) where {T<:Real} =
-    promote_type(BigFloat, T)
-Base.promote_rule(::Type{ExactReal{T}}, ::Type{S}) where {T<:Real,S<:AbstractIrrational} =
-    promote_type(T, S)
 Base.promote_rule(::Type{T}, ::Type{ExactReal{S}}) where {T<:AbstractIrrational,S<:Real} =
     promote_type(T, S)
 
