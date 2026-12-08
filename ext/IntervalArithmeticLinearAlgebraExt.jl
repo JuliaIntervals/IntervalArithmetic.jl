@@ -881,6 +881,8 @@ function _call_gem_openblas!(C, A::AbstractMatrix, B::AbstractMatrix, r::Roundin
     transA = 'N'
     transB = 'N'
 
+    IntervalArithmetic._ensure_threads() # start the BLAS threads on first use
+
     prev_rounding = _getrounding() # save current rounding mode
     _setrounding(_to_rounding_mode(r)) # set rounding mode to upward
     try
@@ -907,6 +909,8 @@ function _call_gem_openblas!(C, A::AbstractMatrix, B::AbstractVector, r::Roundin
     β = 0.0
 
     transA = 'N'
+
+    IntervalArithmetic._ensure_threads() # start the BLAS threads on first use
 
     prev_rounding = _getrounding() # save current rounding mode
     _setrounding(_to_rounding_mode(r)) # set rounding mode to upward

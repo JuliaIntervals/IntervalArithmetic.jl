@@ -210,9 +210,27 @@ function default_threads()
     end
 end
 
+# The BLAS library allocates a large buffer per thread and never releases it, so
+# its threads are only started by the first `:fast` matrix multiplication. Until
+# then, the requested number of threads is merely recorded.
+const _threads_started = Threads.Atomic{Bool}(false)
+const _threads_lock = ReentrantLock()
+
 function configure_threads(nthreads::Integer)
     nthreads > 0 || return throw(ArgumentError("the number of threads must be positive"))
-    return _set_num_threads(nthreads)
+    return @lock _threads_lock (_threads_started[] ? _set_num_threads(nthreads) : Int(nthreads))
+end
+
+# must be called before any call to the BLAS library
+function _ensure_threads()
+    _threads_started[] && return nothing
+    @lock _threads_lock begin
+        if !_threads_started[]
+            configuration_options.nthreads = _set_num_threads(configuration_options.nthreads)
+            _threads_started[] = true
+        end
+    end
+    return nothing
 end
 
 if Int == Int32 # OpenBLASConsistentFPCSR_jll is not available on 32-bit systems
@@ -301,8 +319,12 @@ configure_rounding(configuration_options.rounding)
 configure_power(configuration_options.power)
 configure_matmul(configuration_options.matmul)
 
-# the number of threads can only be resolved at runtime
-__init__() = configuration_options.nthreads = configure_threads(default_threads())
+# the number of threads can only be resolved at runtime (this only records it)
+function __init__()
+    _threads_started[] = false
+    configuration_options.nthreads = configure_threads(default_threads())
+    return nothing
+end
 
 #
 
