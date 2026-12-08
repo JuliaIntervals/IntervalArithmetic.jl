@@ -32,6 +32,9 @@ jobs:
             arch: aarch64
           - os: windows-latest
             arch: aarch64
+          # no official 32-bit Windows binaries of Julia from 1.14 onwards
+          - os: windows-latest
+            arch: x86
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
