@@ -89,10 +89,14 @@ end
     @test promote_type(Float32, ExactReal{Float64}) == Float64
     @test promote_type(ExactReal{Int}, Bool) == Int
     @test promote_type(Bool, ExactReal{Int}) == Int
+    @test promote_type(ExactReal{Bool}, Bool) == Bool
+    @test promote_type(Bool, ExactReal{Bool}) == Bool
     @test promote_type(ExactReal{Int}, BigFloat) == BigFloat
     @test promote_type(BigFloat, ExactReal{Int}) == BigFloat
     @test promote_type(ExactReal{Int}, Irrational{:π}) == Float64
     @test promote_type(Irrational{:π}, ExactReal{Int}) == Float64
+    @test promote_type(ExactReal{Float32}, Irrational{:π}) == Float32
+    @test promote_type(Irrational{:π}, ExactReal{Float32}) == Float32
 
     @test Float64(exact(1)) === 1.0
     @test Int(exact(2)) === 2
