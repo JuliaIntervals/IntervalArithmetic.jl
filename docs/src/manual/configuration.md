@@ -20,7 +20,7 @@ Each keyword argument sets a specific configuration option:
 - `rounding`: control the rounding type.
 - `power`: control the implementation used for the interval power operation, that is, the computation of `x^n` where `x` is an interval and `n` is a number. The choice of power implementation has implications for both performance and accuracy.
 - `matmul`: control the matrix multiplication algorithm.
-- `nthreads`: control the number of threads used by the `:fast` matrix multiplication algorithm.
+- `nthreads`: control the number of threads used by the `:fast` matrix multiplication algorithm. The threads are only started by the first `:fast` matrix multiplication.
 
 !!! warning
     Interval results are only correct when subnormal numbers are not flushed to zero. Do not call `set_zero_subnormals(true)`.

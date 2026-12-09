@@ -196,23 +196,53 @@ end
     default_threads()
 
 Number of threads used by the `:fast` matrix multiplication mode when it is not
-configured explicitly. Half of the available CPU threads are used (all of them
-on Apple silicon).
+configured explicitly.
+
+If one of the environment variables `OPENBLAS_NUM_THREADS`, `GOTO_NUM_THREADS`
+or `OMP_NUM_THREADS` is set, the number of threads it prescribes is used.
+Otherwise, half of the CPU threads available to the process are used (all of
+them on Apple silicon).
 
 See also: [`IntervalArithmetic.configure`](@ref).
 """
 function default_threads()
     # cf. the `__init__` of the LinearAlgebra standard library
+    if haskey(ENV, "OPENBLAS_NUM_THREADS") || haskey(ENV, "GOTO_NUM_THREADS") || haskey(ENV, "OMP_NUM_THREADS")
+        return max(1, _env_threads[])
+    end
+    # `Sys.EFFECTIVE_CPU_THREADS` accounts for container and CPU affinity limits
+    ncpu = isdefined(Sys, :EFFECTIVE_CPU_THREADS) ? Sys.EFFECTIVE_CPU_THREADS : Sys.CPU_THREADS
     if Sys.isapple() && Sys.ARCH === :aarch64
-        return max(1, Sys.CPU_THREADS)
+        return max(1, ncpu)
     else
-        return max(1, Sys.CPU_THREADS ÷ 2)
+        return max(1, ncpu ÷ 2)
     end
 end
 
+# number of threads the BLAS library read from the environment when it was loaded
+const _env_threads = Ref(1)
+
+# The BLAS library allocates a large buffer per thread and never releases it, so
+# its threads are only started by the first `:fast` matrix multiplication. Until
+# then, the requested number of threads is merely recorded.
+const _threads_started = Threads.Atomic{Bool}(false)
+const _threads_lock = ReentrantLock()
+
 function configure_threads(nthreads::Integer)
     nthreads > 0 || return throw(ArgumentError("the number of threads must be positive"))
-    return _set_num_threads(nthreads)
+    return @lock _threads_lock (_threads_started[] ? _set_num_threads(nthreads) : Int(nthreads))
+end
+
+# must be called before any call to the BLAS library
+function _ensure_threads()
+    _threads_started[] && return nothing
+    @lock _threads_lock begin
+        if !_threads_started[]
+            configuration_options.nthreads = _set_num_threads(configuration_options.nthreads)
+            _threads_started[] = true
+        end
+    end
+    return nothing
 end
 
 if Int == Int32 # OpenBLASConsistentFPCSR_jll is not available on 32-bit systems
@@ -301,8 +331,13 @@ configure_rounding(configuration_options.rounding)
 configure_power(configuration_options.power)
 configure_matmul(configuration_options.matmul)
 
-# the number of threads can only be resolved at runtime
-__init__() = configuration_options.nthreads = configure_threads(default_threads())
+# the number of threads can only be resolved at runtime (this only records it)
+function __init__()
+    _threads_started[] = false
+    _env_threads[] = _get_num_threads()
+    configuration_options.nthreads = configure_threads(default_threads())
+    return nothing
+end
 
 #
 

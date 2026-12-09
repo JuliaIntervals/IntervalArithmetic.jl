@@ -133,10 +133,14 @@ end
 @testset "Threads" begin
     dt = IntervalArithmetic.default_threads()
     @test dt ≥ 1
-    if Sys.isapple() && Sys.ARCH === :aarch64
-        @test dt == max(1, Sys.CPU_THREADS)
-    else
-        @test dt == max(1, Sys.CPU_THREADS ÷ 2)
+    vars = ("OPENBLAS_NUM_THREADS", "GOTO_NUM_THREADS", "OMP_NUM_THREADS")
+    ncpu = isdefined(Sys, :EFFECTIVE_CPU_THREADS) ? Sys.EFFECTIVE_CPU_THREADS : Sys.CPU_THREADS
+    withenv((vars .=> nothing)...) do
+        if Sys.isapple() && Sys.ARCH === :aarch64
+            @test IntervalArithmetic.default_threads() == max(1, ncpu)
+        else
+            @test IntervalArithmetic.default_threads() == max(1, ncpu ÷ 2)
+        end
     end
 
     @test IntervalArithmetic._get_num_threads() isa Int
@@ -146,13 +150,14 @@ end
 
     if Int === Int64
         try
+            # the threads are not started yet, so the number of threads is only recorded
+            @test IntervalArithmetic.configure_threads(2) == 2
             # the BLAS library may cap the effective number of threads
-            @test IntervalArithmetic.configure_threads(2) == IntervalArithmetic._get_num_threads() ≥ 1
             @test IntervalArithmetic._set_num_threads(3) == IntervalArithmetic._get_num_threads() ≥ 1
         finally
             IntervalArithmetic.configure(nthreads = dt)
         end
-        @test IntervalArithmetic.configuration_options.nthreads == IntervalArithmetic._get_num_threads() ≥ 1
+        @test IntervalArithmetic.configuration_options.nthreads == dt
     else
         @test IntervalArithmetic._get_num_threads() == 1
         @test IntervalArithmetic._set_num_threads(5) == 1
@@ -191,7 +196,7 @@ end
         @test Base.invokelatest(IntervalArithmetic.default_matmul) === IntervalArithmetic.MatMulMode{:fast}()
 
         if Int === Int64
-            @test IntervalArithmetic.configure(nthreads = 2).nthreads == IntervalArithmetic._get_num_threads() ≥ 1
+            @test IntervalArithmetic.configure(nthreads = 2).nthreads == 2
         end
 
         @test_throws TypeError IntervalArithmetic.configure(numtype = Int)
@@ -208,7 +213,7 @@ end
     end
     @test opts.numtype === Float64 && opts.flavor === :set_based &&
         opts.rounding === :correct && opts.power === :fast && opts.matmul === :fast
-    @test opts.nthreads == IntervalArithmetic._get_num_threads() ≥ 1
+    @test opts.nthreads == IntervalArithmetic.default_threads()
     @test Base.invokelatest(IntervalArithmetic.default_numtype) === Float64
 end
 
