@@ -201,7 +201,7 @@ end
     @test bounds(parse(BareInterval{Rational{Int8}}, "0.33")) == (33//100, 33//100)
     @test bounds(parse(BareInterval{Rational{Int8}}, "3.14159265358979323846")) == (25//8, 51//16)
     @test bounds(parse(BareInterval{Rational{Int8}}, "-3.14159265358979323846")) == (-51//16, -25//8)
-    @test bounds(parse(BareInterval{Rational{Int64}}, "1e-30")) == (0//1, 1//2^62)
+    @test bounds(parse(BareInterval{Rational{Int64}}, "1e-30")) == (0//1, 1//Int64(2)^62)
     @test bounds(parse(BareInterval{Rational{Int64}}, "-1e30")) == (-1//0, typemin(Int64)//1)
     x = parse(BareInterval{Rational{Int64}}, "3.14159265358979323846")
     @test inf(x) < 314159265358979323846 // big(10)^20 < sup(x)
@@ -226,7 +226,7 @@ end
     @test (sup(x) == nextfloat(inf(x))) & (inf(x) < big(10)^999999 * 3 // 2 < sup(x))
     @test isthin(parse(Interval{Rational{BigInt}}, "1" * "0"^1000001))
     @test bounds(parse(BareInterval{Rational{Int64}}, "1e1000000")) == (typemax(Int64)//1, 1//0)
-    @test bounds(parse(BareInterval{Rational{Int64}}, "-1e-1000000")) == (-1//2^62, 0//1)
+    @test bounds(parse(BareInterval{Rational{Int64}}, "-1e-1000000")) == (-1//Int64(2)^62, 0//1)
     # the order of the bounds is exact
     z = "0"^100
     for str ∈ ("[10.$(z)1e999999, 1e1000000]", "[1e1000000, 1e999999]", "[1e-1000000, 0]", "[0x1p1000000, 1e300000]")

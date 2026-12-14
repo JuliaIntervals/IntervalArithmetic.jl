@@ -143,10 +143,10 @@ function _complex_pow(x::Complex{Interval{T}}, y::Complex{Interval{T}}) where {T
         a, b = bounds(p)
         # one slice per integer: bound the work
         ((b - a > 64) | !(-0x1p62 < a) | !(b < 0x1p62)) && return exp(y * log(x))
-        kmin = ceil(Int, a)
-        kmax = floor(Int, b)
+        kmin = ceil(Int64, a)
+        kmax = floor(Int64, b)
         if kmax - kmin < 1 # only one integer in the interval
-            n = round(Int, mid(p)) # pick nearest integer
+            n = round(Int64, mid(p)) # pick nearest integer
             return _pow(x, n, p - exact(n), logx)
         end
         # kmin slice

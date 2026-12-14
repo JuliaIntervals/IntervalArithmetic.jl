@@ -155,7 +155,7 @@ end
 end
 
 @testset "cancelminus: widths compared exactly" begin
-    h = ldexp(big(1.0), 2^40) # `Rational{BigInt}` cannot hold it
+    h = ldexp(big(1.0), 2^29) # too large to be converted to a `Rational{BigInt}`
     @test isthinzero(cancelminus(bareinterval(h, 2h), bareinterval(h, 2h)))
     @test isentire_interval(cancelminus(bareinterval(0.0, floatmax()), bareinterval(-floatmax(), floatmax())))
     @test isequal_interval(cancelminus(bareinterval(-floatmax(), floatmax()), bareinterval(-floatmax(), floatmax())), bareinterval(0.0))

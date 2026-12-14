@@ -146,11 +146,11 @@ end
     @test (__round(Rational{Int8}, -0.3, RoundDown), __round(Rational{Int8}, -0.3, RoundUp)) == (-5//16, -19//64)
     @test (__round(Rational{Int8}, 47.261965483981264, RoundDown), __round(Rational{Int8}, 47.261965483981264, RoundUp)) == (47//1, 48//1)
     for x ∈ (1e-30, 5e-324, big"1e-25")
-        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//2^62)
-        @test (__round(Rational{Int64}, -x, RoundDown), __round(Rational{Int64}, -x, RoundUp)) == (-1//2^62, 0//1)
+        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//Int64(2)^62)
+        @test (__round(Rational{Int64}, -x, RoundDown), __round(Rational{Int64}, -x, RoundUp)) == (-1//Int64(2)^62, 0//1)
     end
     x = 1 // big(10)^30
-    @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//2^62)
+    @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//Int64(2)^62)
     for x ∈ (1e30, floatmax(), big(2)^70, big"1e400", Int128(2)^63 + 1)
         @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (typemax(Int64)//1, 1//0)
         @test (__round(Rational{Int64}, -x, RoundDown), __round(Rational{Int64}, -x, RoundUp)) == (-1//0, typemin(Int64)//1)
@@ -169,7 +169,7 @@ end
         @test (__round(Rational{Int8}, -x, RoundDown), __round(Rational{Int8}, -x, RoundUp)) == (-1//0, -128//1)
     end
     for x ∈ (nextfloat(big(0.0)), BigFloat(3)^(-10^6))
-        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//2^62)
+        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//Int64(2)^62)
         @test (__round(Rational{Int8}, -x, RoundDown), __round(Rational{Int8}, -x, RoundUp)) == (-1//64, 0//1)
     end
     @test __round(Rational{BigInt}, BigFloat(2)^(10^5), RoundUp) == big(2)^(10^5)
@@ -202,7 +202,7 @@ end
     @test in_interval(0.1, z)
 
     @test bounds(bareinterval(Rational{Int8}, 1000)) == (127//1, 1//0)
-    @test bounds(bareinterval(Rational{Int64}, 1e-30)) == (0//1, 1//2^62)
+    @test bounds(bareinterval(Rational{Int64}, 1e-30)) == (0//1, 1//Int64(2)^62)
     @test bounds(bareinterval(Rational{Int8}, bareinterval(-1e10, 1e-10))) == (-1//0, 1//64)
     @test bounds(bareinterval(Rational{Int8}, -Inf, 0.3)) == (-1//0, 5//16)
     @test isempty_interval(convert(BareInterval{Rational{Int8}}, emptyinterval(BareInterval{Float64})))
@@ -686,7 +686,7 @@ end
     @test bounds(atomic(Float64, big"0.1")) == (0.09999999999999999, 0.1)
     @test isequal_interval(atomic(0.1), atomic(Float64, 0.1))
     @test bounds(atomic(Float64, 1//3)) == (0.3333333333333333, 0.33333333333333337)
-    @test bounds(atomic(Rational{Int64}, 1e-30)) == (0//1, 1//2^62)
+    @test bounds(atomic(Rational{Int64}, 1e-30)) == (0//1, 1//Int64(2)^62)
     x = big(2.0)^10_000_000
     @test isnai(@test_logs (:warn, r"exponent larger than 10\^6") atomic(BigFloat, x))
     @test isnai(@test_logs (:warn, r"parsing error") atomic(Float64, NaN))

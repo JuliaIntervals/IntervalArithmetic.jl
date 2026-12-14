@@ -51,7 +51,7 @@ end
 
 _fexact(::typeof(ldexp), x::AbstractFloat, n::Integer) = ldexp(x, n)
 
-_fexact(::typeof(ldexp), x::RatNumType, n::Integer) = x * (2//1)^n
+_fexact(::typeof(ldexp), x::RatNumType, n::Integer) = x * _rational_pow(oftype(x, 2), n)
 
 function _fexact(::typeof(ldexp), x::BigFloat, n::Integer)
     z = BigFloat(; precision = precision(x))

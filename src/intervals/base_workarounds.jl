@@ -14,7 +14,7 @@ _rational(a::Real) = Rational{BigInt}(a)
 # Base's `Rational{BigInt}(::BigFloat)` rounds to the current precision
 function _rational(a::BigFloat)
     (isfinite(a) & !iszero(a)) || return Rational{BigInt}(a)
-    abs(exponent(a)) < 2^30 || throw(ArgumentError("the exponent of $a is too large to convert it exactly to a `Rational{BigInt}`"))
+    abs(exponent(a)) < 2^28 || throw(ArgumentError("the exponent of $a is too large to convert it exactly to a `Rational{BigInt}`"))
     num, pow, den = Base.decompose(a) # `a == num * 2^pow / den`
     return pow ≥ 0 ? (num << pow) // big(den) : num // (big(den) << -pow)
 end
