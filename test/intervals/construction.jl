@@ -128,7 +128,7 @@ end
     for T ∈ (Int8, Int16, Int32, Int64, Int128, BigInt), x ∈ (0, 1, true, 0.0, -0.0, 1.0, big(1), big(1.0), 1f0, Float16(1))
         @test __round(Rational{T}, x, RoundDown) == __round(Rational{T}, x, RoundUp) == x
     end
-    for x ∈ (0.1, 0.1f0, Float16(0.1), big"0.1", 5e-324, floatmax(), 2^53 + 1, typemax(Int64), typemin(Int64), big(2)^70)
+    for x ∈ (0.1, 0.1f0, Float16(0.1), big"0.1", 5e-324, floatmax(), Int64(2)^53 + 1, typemax(Int64), typemin(Int64), big(2)^70)
         @test __round(Rational{BigInt}, x, RoundDown) == __round(Rational{BigInt}, x, RoundUp) == x
     end
     # a `BigFloat` more precise than the current precision, which `Rational{BigInt}(x)` rounds
@@ -138,7 +138,7 @@ end
         @test __round(Rational{Int64}, x, RoundDown) < q < __round(Rational{Int64}, x, RoundUp)
     end
     @test __round(Rational{Int64}, 0.1, RoundDown) == __round(Rational{Int64}, 0.1, RoundUp) == 3602879701896397//36028797018963968
-    @test __round(Rational{Int64}, 2^53 + 1, RoundDown) == __round(Rational{Int64}, 2^53 + 1, RoundUp) == 2^53 + 1
+    @test __round(Rational{Int64}, Int64(2)^53 + 1, RoundDown) == __round(Rational{Int64}, Int64(2)^53 + 1, RoundUp) == Int64(2)^53 + 1
     @test __round(Rational{Int64}, typemax(Int64), RoundDown) == __round(Rational{Int64}, typemax(Int64), RoundUp) == typemax(Int64)
     @test __round(Rational{Int64}, typemin(Int64), RoundDown) == __round(Rational{Int64}, typemin(Int64), RoundUp) == typemin(Int64)
     @test (__round(Rational{Int8}, 0.3, RoundDown), __round(Rational{Int8}, 0.3, RoundUp)) == (19//64, 5//16)
@@ -494,7 +494,7 @@ end
         v = interval(T, x)
         @test in_interval(x, v) & isunbounded(v) & (decoration(v) == dac) & isguaranteed(v)
     end
-    for (T, x) ∈ ((Rational{Int64}, typemax(Int64)), (Rational{Int64}, 2^53 + 1), (Rational{Int8}, -128), (Rational{Int64}, 0.1), (Rational{BigInt}, 0.1), (Rational{BigInt}, big"0.1"))
+    for (T, x) ∈ ((Rational{Int64}, typemax(Int64)), (Rational{Int64}, Int64(2)^53 + 1), (Rational{Int8}, -128), (Rational{Int64}, 0.1), (Rational{BigInt}, 0.1), (Rational{BigInt}, big"0.1"))
         v = interval(T, x)
         @test (inf(v) == sup(v) == x) & (decoration(v) == com) & isguaranteed(v)
     end

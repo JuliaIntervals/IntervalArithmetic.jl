@@ -53,8 +53,8 @@ end
 
     # a plain or exact base is converted alone: the exponent keeps its bound type
     @test isthin((-1f0) ^ interval(16777217//1), -1)
-    @test isthin(exact(-1.0) ^ interval((2^53 + 1)//1), -1)
-    @test isthin(bareinterval(-1.0) ^ exact(2^53 + 1), -1)
+    @test isthin(exact(-1.0) ^ interval((Int64(2)^53 + 1)//1), -1)
+    @test isthin(bareinterval(-1.0) ^ exact(Int64(2)^53 + 1), -1)
     @test isthin(exact(2) ^ bareinterval(3), 8)
     @test !isguaranteed(2 ^ interval(3)) & isguaranteed(exact(2) ^ interval(3))
     @test isequal_interval(ℯ ^ interval(1), exp(interval(1)))
@@ -802,7 +802,7 @@ end
 
 @testset "rootn domain" begin
     xs = (-Inf, -8.0, -1.0, 0.0, 1.0, 8.0, Inf)
-    for a ∈ xs, b ∈ xs, d ∈ (com, dac, def, trv), n ∈ (typemin(Int), -4, -3, -2, -1, 0, 1, 2, 3, 4, typemax(Int) - 1, Int8(-128))
+    for a ∈ xs, b ∈ xs, d ∈ (com, dac, def, trv), n ∈ (typemin(Int32), -4, -3, -2, -1, 0, 1, 2, 3, 4, typemax(Int32) - 1, Int8(-128))
         (a ≤ b) & (a < Inf) & (b > -Inf) || continue
         x = IntervalArithmetic.setdecoration(interval(a, b), min(d, decoration(interval(a, b))))
         r = rootn(x, n)
@@ -820,11 +820,13 @@ end
 
 @testset "rootn and fastpown with typemin exponent" begin
     @test isequal_interval(rootn(bareinterval(1.0, 4.0), typemin(Int8)), inv(rootn(bareinterval(1.0, 4.0), 128)))
-    @test rootn(interval(0.0, 4.0), typemin(Int)) === interval(1 - eps(), Inf, trv)
-    @test rootn(interval(1.0, 4.0), typemin(Int)) === interval(1 - eps(), 1.0, com)
+    @test rootn(interval(0.0, 4.0), typemin(Int32)) === inv(rootn(interval(0.0, 4.0), Int64(2)^31))
+    @test rootn(interval(1.0, 4.0), typemin(Int32)) === inv(rootn(interval(1.0, 4.0), Int64(2)^31))
+    # MPFR takes the order as a C `unsigned long`
+    @test_throws InexactError rootn(interval(1.0, 4.0), big(2)^70)
     @test fastpown(interval(2.0), typemin(Int8)) === inv(fastpown(interval(2.0), 128))
     @test fastpown(complex(interval(2.0), interval(1.0)), typemin(Int8)) === inv(fastpown(complex(interval(2.0), interval(1.0)), 128))
-    @test fastpow(bareinterval(2.0), bareinterval(Float64(typemin(Int)))) === inv(fastpown(bareinterval(2.0), UInt(2)^63))
+    @test fastpow(bareinterval(2.0), bareinterval(Float64(typemin(Int64)))) === inv(fastpown(bareinterval(2.0), UInt64(2)^63))
 end
 
 @testset "hypot with plain numbers and complex intervals" begin
@@ -872,7 +874,7 @@ end
         IntervalArithmetic.configure_rounding(:correct)
     end
     # the exponent is not rounded to the bound type
-    @test isbounded(complex(interval(1.0f0), interval(0.0f0)) ^ (2^53 + 1))
+    @test isbounded(complex(interval(1.0f0), interval(0.0f0)) ^ (Int64(2)^53 + 1))
     # rational bounds are kept
     z = complex(interval(101//200), interval(471//500, 1//1))
     @test z ^ (-7//2) isa Complex{Interval{Rational{Int}}}
@@ -892,20 +894,20 @@ end
 end
 
 @testset "plain exponents: promoted with the base, integer values kept exact" begin
-    @test isequal_interval(interval(-1.0) ^ exact((2^53 + 1)//1), interval(-1.0))
-    @test isequal_interval(interval(-1.0) ^ exact(2^53 + 1), interval(-1.0))
-    @test isguaranteed(interval(-1.0) ^ exact(2^53 + 1))
+    @test isequal_interval(interval(-1.0) ^ exact((Int64(2)^53 + 1)//1), interval(-1.0))
+    @test isequal_interval(interval(-1.0) ^ exact(Int64(2)^53 + 1), interval(-1.0))
+    @test isguaranteed(interval(-1.0) ^ exact(Int64(2)^53 + 1))
     @test isequal_interval(setprecision(() -> interval(BigFloat, -1) ^ (2.0^40 + 1), BigFloat, 30), interval(BigFloat, -1))
-    @test isequal_interval(real(complex(interval(-1.0), interval(0.0)) ^ exact(2^53 + 1)), interval(-1.0))
-    @test isequal_interval(interval(-1.0) ^ (2^53 + 1 + 0im), complex(interval(-1.0), interval(0.0)))
-    @test !isguaranteed(interval(-1.0) ^ (2^53 + 1 + 0im))
+    @test isequal_interval(real(complex(interval(-1.0), interval(0.0)) ^ exact(Int64(2)^53 + 1)), interval(-1.0))
+    @test isequal_interval(interval(-1.0) ^ (Int64(2)^53 + 1 + 0im), complex(interval(-1.0), interval(0.0)))
+    @test !isguaranteed(interval(-1.0) ^ (Int64(2)^53 + 1 + 0im))
     @test in_interval((2.0 + 0im)^(1 + im), interval(2.0) ^ (1 + im))
     # a thick exponent spanning more than 64 integers is one enclosure
     z = complex(interval(-2, -1), interval(-1, 1))
     @test in_interval((-1.5 + 0.5im)^70.3, z ^ interval(0, 100))
     @test (@elapsed z ^ interval(0, 1e9)) < 10
     # above n=64, `fastpown` is `pown`
-    @test isequal_interval(fastpown(interval(1.0000000000000002), 2^53 + 1), pown(interval(1.0000000000000002), 2^53 + 1))
+    @test isequal_interval(fastpown(interval(1.0000000000000002), Int64(2)^53 + 1), pown(interval(1.0000000000000002), Int64(2)^53 + 1))
     @test interval(Float32, 2) ^ 2.0 isa Interval{Float64}
     @test interval(Float32, 2) ^ 3 isa Interval{Float32}
     @test interval(Float16, 2) ^ π isa Interval{Float16}
