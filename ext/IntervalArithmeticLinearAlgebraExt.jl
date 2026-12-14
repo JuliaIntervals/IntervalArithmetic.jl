@@ -756,13 +756,13 @@ function __mul(A::AbstractMatrix{T}, B::AbstractVecOrMat{S}) where {T,S}
     return __mul(interval.(NewType, A), interval.(NewType, B))
 end
 
-function __mul(A::AbstractMatrix{Interval{T}}, B::AbstractVecOrMat{Interval{T}}) where {T<:AbstractFloat}
+function __mul(A::AbstractMatrix{Interval{T}}, B::AbstractVecOrMat{Interval{T}}) where {T<:IntervalArithmetic.FloatNumType}
     all(x -> iszero(radius(x)), A) && return ___mul(sup.(A), B)
     all(x -> iszero(radius(x)), B) && return ___mul(A, sup.(B))
     return ___mul(A, B)
 end
 
-function ___mul(A::AbstractMatrix{T}, B::AbstractVecOrMat{Interval{T}}) where {T<:AbstractFloat}
+function ___mul(A::AbstractMatrix{T}, B::AbstractVecOrMat{Interval{T}}) where {T<:IntervalArithmetic.FloatNumType}
     mB, rB = _vec_or_mat_midradius(B)
 
     cache_1 = zeros(Float64, size(A, 1), size(B, 2))
@@ -784,7 +784,7 @@ function ___mul(A::AbstractMatrix{T}, B::AbstractVecOrMat{Interval{T}}) where {T
     return C₁, C₂
 end
 
-function ___mul(A::AbstractMatrix{Interval{T}}, B::AbstractVecOrMat{T}) where {T<:AbstractFloat}
+function ___mul(A::AbstractMatrix{Interval{T}}, B::AbstractVecOrMat{T}) where {T<:IntervalArithmetic.FloatNumType}
     mA, rA = _vec_or_mat_midradius(A)
 
     cache_1 = zeros(Float64, size(A, 1), size(B, 2))
@@ -806,7 +806,7 @@ function ___mul(A::AbstractMatrix{Interval{T}}, B::AbstractVecOrMat{T}) where {T
     return C₁, C₂
 end
 
-function ___mul(A::AbstractMatrix{Interval{T}}, B::AbstractVecOrMat{Interval{T}}) where {T<:AbstractFloat}
+function ___mul(A::AbstractMatrix{Interval{T}}, B::AbstractVecOrMat{Interval{T}}) where {T<:IntervalArithmetic.FloatNumType}
     mA, rA = _vec_or_mat_midradius(A)
     mB, rB = _vec_or_mat_midradius(B)
 
@@ -838,7 +838,7 @@ _to_stride_64(A::StridedArray{<:AbstractFloat}) = Float64.(A, RoundUp)
 _to_stride_64(A::AbstractVector) = _to_stride_64(Vector(A))
 _to_stride_64(A::AbstractMatrix) = _to_stride_64(Matrix(A))
 
-function _vec_or_mat_midradius(A::AbstractVecOrMat{Interval{T}}) where {T<:AbstractFloat}
+function _vec_or_mat_midradius(A::AbstractVecOrMat{Interval{T}}) where {T<:IntervalArithmetic.FloatNumType}
     mA = IntervalArithmetic._fround.(/, IntervalArithmetic._fround.(+, inf.(A), sup.(A), RoundUp), convert(T, 2), RoundUp)
     rA = IntervalArithmetic._fround.(-, mA, inf.(A), RoundUp)
     return mA, rA

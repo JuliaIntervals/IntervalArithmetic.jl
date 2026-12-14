@@ -9,11 +9,11 @@ import Arblib
 Base.promote_rule(
     ::Type{IA.Interval{T}},
     ::Type{S},
-) where {T<:IA.NumTypes,S<:Arblib.ArfOrRef} = IA.Interval{promote_type(T, S)}
+) where {T<:IA.NumTypes,S<:Arblib.ArfOrRef} = IA.Interval{IA.promote_numtype(T, S)}
 Base.promote_rule(
     ::Type{T},
     ::Type{IA.Interval{S}},
-) where {T<:Arblib.ArfOrRef,S<:IA.NumTypes} = IA.Interval{promote_type(T, S)}
+) where {T<:Arblib.ArfOrRef,S<:IA.NumTypes} = IA.Interval{IA.promote_numtype(T, S)}
 
 Base.promote_rule(
     ::Type{IA.Interval{T}},
@@ -55,15 +55,16 @@ end
 IA._inf(x::Arblib.ArbOrRef) = BigFloat(Arblib.lbound(x))
 IA._sup(x::Arblib.ArbOrRef) = BigFloat(Arblib.ubound(x))
 
-# Make promote_numtype for Arb behave like promotion with BigFloat
-IA.promote_numtype(::Type{<:Arblib.ArbOrRef}, ::Type{<:Arblib.ArbOrRef}) = BigFloat
-IA.promote_numtype(::Type{<:Arblib.ArbOrRef}, ::Type{S}) where {S} =
+# Make promote_numtype for Arb and Arf behave like promotion with BigFloat; Arf is not a
+# bound type
+IA.promote_numtype(::Type{<:Union{Arblib.ArbOrRef,Arblib.ArfOrRef}}, ::Type{<:Union{Arblib.ArbOrRef,Arblib.ArfOrRef}}) = BigFloat
+IA.promote_numtype(::Type{<:Union{Arblib.ArbOrRef,Arblib.ArfOrRef}}, ::Type{S}) where {S} =
     IA.promote_numtype(BigFloat, S)
-IA.promote_numtype(::Type{<:Arblib.ArbOrRef}, ::Type{S}) where {S<:IA.NumTypes} =
+IA.promote_numtype(::Type{<:Union{Arblib.ArbOrRef,Arblib.ArfOrRef}}, ::Type{S}) where {S<:IA.NumTypes} =
     IA.promote_numtype(BigFloat, S)
-IA.promote_numtype(::Type{T}, ::Type{<:Arblib.ArbOrRef}) where {T} =
+IA.promote_numtype(::Type{T}, ::Type{<:Union{Arblib.ArbOrRef,Arblib.ArfOrRef}}) where {T} =
     IA.promote_numtype(T, BigFloat)
-IA.promote_numtype(::Type{T}, ::Type{<:Arblib.ArbOrRef}) where {T<:IA.NumTypes} =
+IA.promote_numtype(::Type{T}, ::Type{<:Union{Arblib.ArbOrRef,Arblib.ArfOrRef}}) where {T<:IA.NumTypes} =
     IA.promote_numtype(T, BigFloat)
 
 # Construction of Complex{Interval} from Acb

@@ -7,36 +7,28 @@ using Arblib: Arf, ArfRef, Arb, ArbRef, Acb, AcbRef, setball
 broken_getinterval = isnan(Arblib.getinterval(setball(Arb, -Inf, Inf))[2])
 
 @testset "Promotion rules" begin
-    @test promote_type(Arf, Interval{Float64}) == Interval{Arf}
-    @test promote_type(Arf, Interval{BigFloat}) == Interval{Arf}
-    @test promote_type(Arf, Interval{Rational{Int}}) == Interval{Arf}
-    @test promote_type(ArfRef, Interval{Float64}) == Interval{Arf}
-    @test promote_type(ArfRef, Interval{BigFloat}) == Interval{Arf}
-    @test promote_type(ArfRef, Interval{Rational{Int}}) == Interval{Arf}
-    @test promote_type(Interval{Float64}, Arf) == Interval{Arf}
-    @test promote_type(Interval{BigFloat}, Arf) == Interval{Arf}
-    @test promote_type(Interval{Rational{Int}}, Arf) == Interval{Arf}
-    @test promote_type(Interval{Float64}, ArfRef) == Interval{Arf}
-    @test promote_type(Interval{BigFloat}, ArfRef) == Interval{Arf}
-    @test promote_type(Interval{Rational{Int}}, ArfRef) == Interval{Arf}
-    @test promote_type(Interval{Float32}, ArfRef) == Interval{Arf}
+    @test promote_type(Arf, Interval{Float64}) == Interval{BigFloat}
+    @test promote_type(Arf, Interval{BigFloat}) == Interval{BigFloat}
+    @test promote_type(Arf, Interval{Rational{Int}}) == Interval{BigFloat}
+    @test promote_type(ArfRef, Interval{Float64}) == Interval{BigFloat}
+    @test promote_type(ArfRef, Interval{BigFloat}) == Interval{BigFloat}
+    @test promote_type(ArfRef, Interval{Rational{Int}}) == Interval{BigFloat}
+    @test promote_type(Interval{Float64}, Arf) == Interval{BigFloat}
+    @test promote_type(Interval{BigFloat}, Arf) == Interval{BigFloat}
+    @test promote_type(Interval{Rational{Int}}, Arf) == Interval{BigFloat}
+    @test promote_type(Interval{Float64}, ArfRef) == Interval{BigFloat}
+    @test promote_type(Interval{BigFloat}, ArfRef) == Interval{BigFloat}
+    @test promote_type(Interval{Rational{Int}}, ArfRef) == Interval{BigFloat}
+    @test promote_type(Interval{Float32}, ArfRef) == Interval{BigFloat}
 
     @test_throws ArgumentError promote_type(Arb, Interval{Float64})
     @test_throws ArgumentError promote_type(Arb, Interval{BigFloat})
-    @test_throws ArgumentError promote_type(Arb, Interval{Arf})
-    @test_throws ArgumentError promote_type(Arb, Interval{Arb})
     @test_throws ArgumentError promote_type(ArbRef, Interval{Float64})
     @test_throws ArgumentError promote_type(ArbRef, Interval{BigFloat})
-    @test_throws ArgumentError promote_type(ArbRef, Interval{Arf})
-    @test_throws ArgumentError promote_type(ArbRef, Interval{Arb})
     @test_throws ArgumentError promote_type(Interval{Float64}, Arb)
     @test_throws ArgumentError promote_type(Interval{BigFloat}, Arb)
-    @test_throws ArgumentError promote_type(Interval{Arf}, Arb)
-    @test_throws ArgumentError promote_type(Interval{Arb}, Arb)
     @test_throws ArgumentError promote_type(Interval{Float64}, ArbRef)
     @test_throws ArgumentError promote_type(Interval{BigFloat}, ArbRef)
-    @test_throws ArgumentError promote_type(Interval{Arf}, ArbRef)
-    @test_throws ArgumentError promote_type(Interval{Arb}, ArbRef)
 end
 
 @testset "promote_numtype" begin
@@ -54,10 +46,10 @@ end
     @test IntervalArithmetic.promote_numtype(Arb, Int) == BigFloat
     @test IntervalArithmetic.promote_numtype(Int, Arb) == BigFloat
 
-    @test IntervalArithmetic.promote_numtype(Arb, Arf) == Arf
-    @test IntervalArithmetic.promote_numtype(ArbRef, Arf) == Arf
-    @test IntervalArithmetic.promote_numtype(Arb, ArfRef) == Arf
-    @test IntervalArithmetic.promote_numtype(ArbRef, ArfRef) == Arf
+    @test IntervalArithmetic.promote_numtype(Arb, Arf) == BigFloat
+    @test IntervalArithmetic.promote_numtype(ArbRef, Arf) == BigFloat
+    @test IntervalArithmetic.promote_numtype(Arb, ArfRef) == BigFloat
+    @test IntervalArithmetic.promote_numtype(ArbRef, ArfRef) == BigFloat
 end
 
 @testset "Single argument constructor" begin
@@ -67,7 +59,7 @@ end
         @test interval(x) isa Interval{BigFloat}
         @test isguaranteed(interval(x))
 
-        for T ∈ [BigFloat, Arf, Float64, Float32]
+        for T ∈ [BigFloat, Float64, Float32]
             y = interval(T, x)
             @test y isa Interval{T}
             @test !isnai(y)
@@ -297,7 +289,7 @@ end
     @test precision(
         Arb(interval(BigFloat(1, precision = 80), BigFloat(2, precision = 64))),
     ) == 80
-    @test precision(Arb(interval(Arf(0, prec = 64), Arf(1, prec = 80)))) == 80
+    @test interval(Arf(0, prec = 64), Arf(1, prec = 80)) isa Interval{BigFloat}
 end
 
 @testset "ExactReal" begin
@@ -307,6 +299,10 @@ end
     @test Arblib.Mag(exact(2.0)) == Arblib.Mag(2.0)
     @test Arf(exact(2.0)) == 2
     @test Arb(exact(2.0)) == 2
+    @test_throws MethodError exact(Arb(3))
+    @test_throws MethodError exact(Arf(1))
+    @test_throws MethodError exact(setball(Arb, 1, 1e-10))
+    @test_throws MethodError exact(Arblib.Mag(1))
 
     @test promote_type(Arf, ExactReal{Float64}) == Arf
     @test promote_type(ArfRef, ExactReal{Float64}) == Arf

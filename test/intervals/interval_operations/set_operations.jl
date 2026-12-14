@@ -78,6 +78,10 @@ end
     @test isequal_interval(hull(bareinterval(1, 2), bareinterval(5, 6), bareinterval(-1, 0), bareinterval(9, 10)), bareinterval(-1, 10))
 
     @test isequal_interval(hull(interval(1, 2), interval(3, 4)), interval(1, 4))
+    c = complex(interval(1, 2), interval(3, 4))
+    for x ∈ (complex(emptyinterval(), interval(5, 6)), complex(interval(5, 6), emptyinterval()), emptyinterval())
+        @test isequal_interval(hull(x, c), c) & isequal_interval(hull(c, x), c)
+    end
     @test isequal_interval(hull(interval(1//3, 3//4), interval(3, 4)), interval(1/3, 4))
     @test isequal_interval(hull(interval(0.1, 1.1), interval(0.9, 2.0)), interval(0.1, 2.0))
 
@@ -271,6 +275,16 @@ end
     # an infinite bound of `y` has unbounded interior on that side, so no piece survives there
     h₁, h₂, inter = IntervalArithmetic._interiordiff(bareinterval(-Inf, 3), bareinterval(-Inf, 2), nothing)
     @test isempty_interval(h₁) & isequal_interval(h₂, bareinterval(2, 3)) & isequal_interval(inter, bareinterval(-Inf, 2))
+    # bounds of different types: the comparisons are exact and only the pieces are rounded, outward
+    # `1/3 < 1//3` and `2/3 < 2//3`
+    h₁, h₂, inter = IntervalArithmetic._interiordiff(bareinterval(0.0, 1.0), bareinterval(1//3, 2//3), nothing)
+    @test isequal_interval(h₁, bareinterval(0, nextfloat(1/3))) & isequal_interval(h₂, bareinterval(2/3, 1)) & isequal_interval(inter, bareinterval(1/3, nextfloat(2/3)))
+    h₁, h₂, inter = IntervalArithmetic._interiordiff(bareinterval(1/3, 2/3), bareinterval(1//3, 2//3), nothing)
+    @test isequal_interval(h₁, bareinterval(1/3, nextfloat(1/3))) & isempty_interval(h₂) & isequal_interval(inter, bareinterval(1/3, 2/3))
+    h₁, h₂, inter = IntervalArithmetic._interiordiff(bareinterval(0.0, prevfloat(1/3)), bareinterval(1//3, 2//3), nothing)
+    @test isequal_interval(h₁, bareinterval(0, prevfloat(1/3))) & isempty_interval(h₂) & isempty_interval(inter)
+    h₁, h₂, inter = IntervalArithmetic._interiordiff(emptyinterval(BareInterval{Float64}), bareinterval(1//3, 2//3), nothing)
+    @test isempty_interval(h₁) & isempty_interval(h₂) & isempty_interval(inter)
     h₁, h₂, inter = IntervalArithmetic._interiordiff(bareinterval(1, 4), bareinterval(2, 3), nothing)
     @test isequal_interval(h₁, bareinterval(1, 2)) & isequal_interval(h₂, bareinterval(3, 4)) & isequal_interval(inter, bareinterval(2, 3))
 end
@@ -343,10 +357,105 @@ end
     @test all(box -> !any(z -> isempty_interval(z) | isnai(z), box), r)
 
     r = interiordiff([interval(0, 2), interval(0, 2)], [interval(1, 3), interval(1, 3)])
-    @test decoration.(r[1]) == [trv, com]
+    @test decoration.(r[1]) == [trv, trv]
     @test decoration.(r[2]) == [trv, trv]
     r = interiordiff([interval(0, 2), interval(0, 2)], [interval(1, 3), interval(1, 3)]; dec = :auto)
     @test all(box -> all(d -> d == com, decoration.(box)), r)
+
+    # the decoration and the guarantee are shared by all the components
+    X = [interval(0, 3), interval(0, 3)]
+    Y = [interval(1, 2), interval(1, 2)]
+    Z = [interval(5, 6), interval(1, 2)]
+    for W ∈ (Y, Z)
+        @test all(box -> all(d -> d == trv, decoration.(box)), interiordiff(X, W))
+        @test all(box -> all(d -> d == def, decoration.(box)), interiordiff(X, W; dec = def))
+        @test all(box -> all(d -> d == com, decoration.(box)), interiordiff(X, W; dec = :auto))
+        @test all(box -> all(d -> d == def, decoration.(box)), interiordiff(X, [W[1], IntervalArithmetic.setdecoration(W[2], def)]; dec = :auto))
+        @test all(box -> all(isguaranteed, box), interiordiff(X, W))
+        @test all(box -> !any(isguaranteed, box), interiordiff(X, [W[1], convert(Interval{Float64}, 1.5)]))
+        @test all(box -> !any(isguaranteed, box), interiordiff([X[1], convert(Interval{Float64}, 1.5)], W))
+        @test_throws ArgumentError interiordiff(X, W; dec = :foo)
+    end
+    r = interiordiff([interval(0, Inf), interval(0, 3)], Y; dec = com)
+    @test (length(r) == 4) && all(box -> all(z -> decoration(z) == (isbounded(z) ? com : dac), box), r)
+
+    # an NaI component yields a single box of NaIs
+    for (A, B) ∈ ((X, [interval(1, 2), nai()]), (X, [nai(), interval(1, 2)]), ([nai(), interval(0, 3)], Y),
+                  (X, [interval(5, 6), nai()]), (X, [nai(), interval(5, 6)]), ([interval(0, 3), nai()], Z),
+                  ([emptyinterval(), interval(0, 3)], [interval(1, 2), nai()]), ([nai(), nai()], [nai(), nai()])),
+            dec ∈ (:default, :auto, com, trv)
+        r = interiordiff(A, B; dec = dec)
+        @test (length(r) == 1) && (length(r[1]) == 2) && all(isnai, r[1])
+    end
+    r = interiordiff([interval(Float32, 0, 3)], [nai(Float64)])
+    @test r isa Vector{Vector{Interval{Float64}}} && (length(r) == 1) && all(isnai, r[1])
+
+    # the vector method agrees with the scalar method
+    e = emptyinterval()
+    for x ∈ (interval(1, 4), interval(-Inf, 3), interval(2), e, nai(), convert(Interval{Float64}, 2)),
+            y ∈ (interval(2, 3), interval(0, 5), interval(1, 4), interval(5, 6), interval(-Inf, 2), e, nai()),
+            dec ∈ (:default, :auto, def)
+        r = interiordiff(x, y; dec = dec)
+        R = interiordiff([x], [y]; dec = dec)
+        @test length(r) == length(R)
+        @test all(t -> isequal_interval(t[1], only(t[2])) | (isnai(t[1]) & isnai(only(t[2]))), zip(r, R))
+        @test all(t -> decoration(t[1]) == decoration(only(t[2])), zip(r, R))
+        @test all(t -> isguaranteed(t[1]) == isguaranteed(only(t[2])), zip(r, R))
+    end
+
+    # an empty component of `x` yields no box, an empty component of `y` yields `x`
+    @test isempty(interiordiff([e, interval(0, 3)], Y))
+    @test isempty(interiordiff([e, interval(0, 3)], [e, interval(1, 2)]))
+    r = interiordiff(X, [e, interval(1, 2)])
+    @test (length(r) == 1) && all(isequal_interval.(r[1], X)) && all(d -> d == trv, decoration.(r[1]))
+
+    r = interiordiff([interval(Float32, 0, 3), interval(Float32, 0, 3)], [interval(0.1, 0.2), interval(0.1, 0.2)])
+    @test r isa Vector{Vector{Interval{Float64}}}
+    @test all(isequal_interval.(r[3], [interval(0.1, 0.2), interval(0, 0.1)]))
+
+    # bounds of different types: the interior of `y` is not enlarged by the promotion
+    for (x, y) ∈ ((interval(0.0, 1.0), interval(1//3, 2//3)), (interval(0.5, nextfloat(2/3)), interval(-1//1, 2//3)),
+                  (interval(Float32, 0, 1), interval(0.1, 0.2)), (interval(1//3, 2//3), interval(0.4, 0.6)))
+        for r ∈ (interiordiff(x, y), only.(interiordiff([x], [y])), only.(interiordiff(Interval[x], [y])),
+                 interiordiff(bareinterval(x), bareinterval(y)), only.(interiordiff([bareinterval(x)], [bareinterval(y)])))
+            @test all(p -> !in_interval(p, x) || (inf(y) < p < sup(y)) || any(z -> in_interval(p, z), r), (inf(x), inf(y), sup(y), sup(x)))
+        end
+    end
+    r = interiordiff(interval(0.0, 1.0), interval(1//3, 2//3))
+    @test r isa Vector{Interval{Float64}}
+    @test (inf(r[1]) == 0) & (sup(r[1]) == nextfloat(1/3)) & (inf(r[2]) == 2/3) & (sup(r[2]) == 1)
+    r = interiordiff(interval(0.5, nextfloat(2/3)), interval(-1//1, 2//3))
+    @test (length(r) == 1) && (inf(r[1]) == 2/3) & (sup(r[1]) == nextfloat(2/3))
+    r = interiordiff([interval(0.0, 1.0), interval(0.0, 1.0)], [interval(1//3, 2//3), interval(1//3, 2//3)])
+    @test any(box -> in_interval(1//3, box[1]) & in_interval(1//2, box[2]), r)
+    setprecision(BigFloat, 16) do
+        r = interiordiff([interval(BigFloat, 0, 1)], [interval(0.1, 0.2)])
+        @test any(box -> in_interval(0.1, box[1]), r) & any(box -> in_interval(0.2, box[1]), r)
+    end
+    r = interval_diff(interval(0.0, 1.0), interval(1//3, 2//3))
+    @test in_interval(1//3, r[1]) & in_interval(2//3, r[2])
+
+    # element types which are not concrete, views
+    for (A, B) ∈ (([interval(0, 1)], Interval[interval(0.5, 2)]), (Interval[interval(0, 1)], [interval(0.5, 2)]),
+                  (Interval[interval(0, 1)], Interval[interval(0.5, 2)]), (view([interval(0, 1), interval(7)], 1:1), [interval(0.5, 2)]))
+        r = interiordiff(A, B)
+        @test (length(r) == 1) && isequal_interval(only(r[1]), interval(0, 0.5))
+    end
+    @test interiordiff([interval(0, 1)], Interval[interval(0.5, 2)]) isa Vector{Vector{Interval}}
+    @test all(isnai, only(interiordiff([interval(0, 1)], Interval[nai(Float32)])))
+
+    # the validity of `dec` does not depend on the intervals
+    for (A, B) ∈ ((X, Y), (X, Z), (X, [interval(1, 2), nai()]), ([e, interval(0, 3)], Y), (X, [interval(-1, 4), interval(-1, 4)]))
+        @test_throws ArgumentError interiordiff(A, B; dec = :foo)
+        @test_throws ArgumentError interiordiff(A[1], B[2]; dec = :foo)
+    end
+
+    # an NaI is built in the bound type of the container
+    A, B = [interval(0.0, 1.0)], [nai()] # built outside `@test_logs`: on Julia 1.10, `[nai()]` itself warns
+    w = @test_logs interiordiff!(Vector{Vector{Interval{Float32}}}(), A, B)
+    @test (w isa Vector{Vector{Interval{Float32}}}) && isnai(only(only(w)))
+    w = @test_logs interiordiff!(Vector{Interval{Float32}}(), interval(0.0, 1.0), nai())
+    @test (w isa Vector{Interval{Float32}}) && isnai(only(w))
 
     @test_throws DimensionMismatch interiordiff([interval(1, 2)], [interval(1, 2), interval(3, 4)])
 
@@ -386,4 +495,17 @@ end
     @test all(!isguaranteed, r)
     @test all(d -> d == trv, decoration.(interval_diff(interval(1, 10), interval(20, 30))))
     @test isnai(only(interval_diff(nai(), interval(1, 2))))
+end
+
+@testset "an NaI from the inputs keeps their NG flag" begin
+    y = interval(1.0) + 0
+    for f ∈ (intersect_interval, hull, cancelminus, cancelplus, (a, b) -> interiordiff(a, b)[1], (a, b) -> interval_diff(a, b)[1])
+        @test !isguaranteed(f(nai(), y)) & isguaranteed(f(nai(), interval(1.0)))
+    end
+    @test !isguaranteed(hull(nai(), y, interval(2.0)))
+end
+
+@testset "interval_diff of an empty interval" begin
+    @test isempty(interval_diff(emptyinterval(), interval(1, 2)))
+    @test length(interval_diff(interval(1, 2), emptyinterval())) == 1
 end

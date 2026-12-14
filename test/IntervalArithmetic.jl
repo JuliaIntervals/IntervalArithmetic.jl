@@ -250,6 +250,10 @@ end
     @test sample(interval(1, 1)) === 1.0
 
     @test all(_ -> isfinite(sample(entireinterval())), 1:10^4)
+    for x ∈ (interval(-Inf, -1), interval(-Inf, 0), interval(1, Inf))
+        v = [sample(x) for _ ∈ 1:100]
+        @test all(t -> isfinite(t) & in_interval(t, x), v) & (length(unique(v)) > 1)
+    end
 
     s = sample(interval(1.0, Inf))
     @test isfinite(s) && in_interval(s, interval(1.0, Inf))
@@ -272,8 +276,8 @@ end
     @test s isa Float64 && 2 ≤ s ≤ 3
 
     for T ∈ (Float16, Float32, Float64, BigFloat)
-        @test IntervalArithmetic._value_min(T) == floatmin(T)
-        @test IntervalArithmetic._value_max(T) == floatmax(T)
+        @test IntervalArithmetic._finitemin(T) == -floatmax(T)
+        @test IntervalArithmetic._finitemax(T) == floatmax(T)
     end
     @test_throws MethodError sample(interval(1//2, 3//4))
 end

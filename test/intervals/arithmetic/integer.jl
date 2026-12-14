@@ -27,6 +27,44 @@ using IntervalArithmetic
     @test isequal_interval(sign(interval(-3.0, 1.0)), interval(-1.0, 1.0))
     @test isequal_interval(sign(interval(-3.0, -1.0)), interval(-1.0, -1.0))
     @test isequal_interval(sign(interval(0.1, 1.1)), interval(1.0))
+
+    # discontinuous at 0
+    @test decoration(sign(interval(0.0, 0.0))) == dac
+    @test decoration(sign(interval(-0.0, 0.0))) == dac
+    @test decoration(sign(interval(0//1))) == dac
+    @test decoration(sign(interval(0.0, 0.0, trv))) == trv
+    @test decoration(sign(interval(-1.0, 0.0))) == def
+    @test decoration(sign(interval(nextfloat(0.0), 1.0))) == com
+    @test decoration(sign(interval(-1.0, -nextfloat(0.0)))) == com
+    @test decoration(sign(interval(1.0, Inf))) == dac
+
+    z = sign(complex(interval(0.0), interval(0.0)))
+    @test isthinzero(z) && decoration(real(z)) == decoration(imag(z)) == dac && isguaranteed(z)
+    # each component depends on both components of the input
+    z = sign(complex(interval(0.0, 0.0, trv), interval(0.0)))
+    @test decoration(real(z)) == decoration(imag(z)) == trv
+    z = sign(complex(interval(0.0), interval(0.0, 0.0, def)))
+    @test decoration(real(z)) == decoration(imag(z)) == def
+    z = sign(complex(convert(Interval{Float64}, 0.0), interval(0.0)))
+    @test !isguaranteed(real(z)) && !isguaranteed(imag(z))
+    z = sign(complex(interval(0.0), convert(Interval{Float64}, 0.0)))
+    @test !isguaranteed(real(z)) && !isguaranteed(imag(z))
+    z = sign(complex(interval(3.0, 3.0, trv), interval(4.0)))
+    @test decoration(real(z)) == decoration(imag(z)) == trv
+    z = sign(complex(nai(), interval(0.0)))
+    @test isnai(real(z)) && isnai(imag(z))
+    z = sign(complex(interval(3.0), interval(4.0)))
+    @test in_interval(0.6, real(z)) && in_interval(0.8, imag(z)) && decoration(real(z)) == com
+    X = interval
+    r = sign(complex(X(-1, 1), X(1)))
+    @test issubset_interval(r, complex(X(-1, 1), X(0.7, 1))) & (decoration(real(r)) == com)
+    r = sign(complex(X(0, 1), X(0)))
+    @test isequal_interval(r, complex(X(0, 1), X(0))) & (decoration(real(r)) == def)
+    @test decoration(real(sign(complex(X(0), X(0))))) == dac
+    r = sign(complex(X(1e-200), X(1e-200)))
+    @test issubset_interval(real(r), X(-1, 1)) & in_interval(1 / sqrt(2), real(r))
+    @test !isguaranteed(imag(sign(complex(X(0.1) - 0.1, X(1)))))
+    @test isnai(sign(complex(nai(), X(1)))) & isempty_interval(sign(complex(emptyinterval(), X(1))))
 end
 
 @testset "ceil, floor and trunc" begin
@@ -57,6 +95,40 @@ end
     @test decoration(trunc(interval(-2.0, -1.5))) == def
     @test decoration(trunc(interval(0.5, 0.9))) == com
     @test decoration(trunc(interval(-1.5, 2.5))) == def
+
+    # `com` requires continuity at each point of the input, bounds included
+    for T ∈ (Float16, Float32, Float64, BigFloat, Rational{Int})
+        a, b, c = T(1), T(3//2), T(2)
+        @test decoration(floor(interval(T, a, b))) == dac
+        @test decoration(floor(interval(T, a, a))) == dac
+        @test decoration(floor(interval(T, -c, -b))) == dac
+        @test decoration(floor(interval(T, 0, 1//2))) == dac
+        @test decoration(floor(interval(T, -b, -a))) == def
+        @test decoration(floor(interval(T, -7//4, -5//4))) == com
+        @test decoration(floor(interval(T, b, c))) == def
+        @test decoration(ceil(interval(T, b, c))) == dac
+        @test decoration(ceil(interval(T, c, c))) == dac
+        @test decoration(ceil(interval(T, -b, -a))) == dac
+        @test decoration(ceil(interval(T, -1//2, 0))) == dac
+        @test decoration(ceil(interval(T, a, b))) == def
+        @test decoration(ceil(interval(T, -c, -b))) == def
+        @test decoration(ceil(interval(T, 5//4, 7//4))) == com
+        @test decoration(trunc(interval(T, c, 5//2))) == dac
+        @test decoration(trunc(interval(T, -5//2, -c))) == dac
+        @test decoration(trunc(interval(T, c, c))) == dac
+        @test decoration(trunc(interval(T, -c, -c))) == dac
+        @test decoration(trunc(interval(T, b, c))) == def
+        @test decoration(trunc(interval(T, -c, -b))) == def
+        @test decoration(trunc(interval(T, 0, 1//2))) == com # continuous at 0
+        @test decoration(trunc(interval(T, -1//2, 1//2))) == com
+        @test decoration(trunc(interval(T, 0, 0))) == com
+        @test decoration(trunc(interval(T, -1//2, a))) == def
+    end
+    @test decoration(floor(interval(1.0, 1.5, def))) == def
+    @test decoration(floor(interval(1.0, prevfloat(2.0)))) == dac
+    @test decoration(floor(interval(nextfloat(1.0), prevfloat(2.0)))) == com
+    @test decoration(floor(interval(2.0^60))) == dac
+    @test decoration(floor(interval(1.0, Inf))) == def
 
     for f ∈ (ceil, floor, trunc)
         @test decoration(f(emptyinterval(Interval{Float64}))) == trv
@@ -109,6 +181,33 @@ end
     @test decoration(round(interval(1.2, 1.8))) == def
     @test decoration(round(interval(1.2, 1.4))) == com
     @test decoration(round(interval(1.2, 1.4), RoundNearestTiesAway)) == com
+
+    # discontinuous at the half-integers only
+    for T ∈ (Float16, Float32, Float64, BigFloat, Rational{Int}), mode ∈ (RoundNearest, RoundNearestTiesAway)
+        @test decoration(round(interval(T, 1, 5//4), mode)) == com
+        @test decoration(round(interval(T, 3//4, 1), mode)) == com
+        @test decoration(round(interval(T, 1, 1), mode)) == com
+        @test decoration(round(interval(T, 0, 0), mode)) == com
+        @test decoration(round(interval(T, 3//2, 3//2), mode)) == dac
+        @test decoration(round(interval(T, -5//2, -5//2), mode)) == dac
+        @test decoration(round(interval(T, 5//4, 7//4), mode)) == def
+    end
+    @test decoration(round(interval(0.25, 0.5))) == dac
+    @test decoration(round(interval(0.5, 0.75))) == def
+    @test decoration(round(interval(1.5, 1.75))) == dac
+    @test decoration(round(interval(1.25, 1.5))) == def
+    @test decoration(round(interval(-0.5, 0.5))) == dac
+    @test decoration(round(interval(0.25, 0.5), RoundNearestTiesAway)) == def
+    @test decoration(round(interval(0.5, 0.75), RoundNearestTiesAway)) == dac
+    @test decoration(round(interval(-0.75, -0.5), RoundNearestTiesAway)) == dac
+    @test decoration(round(interval(-0.5, 0.5), RoundNearestTiesAway)) == def
+    @test decoration(round(interval(2.0^52 - 0.5))) == dac
+    @test decoration(round(interval(2.0^52))) == com
+    @test decoration(round(interval(2.0^60))) == com
+    @test decoration(round(interval(floatmax(Float64)))) == com
+    @test decoration(round(interval(1.5, 1.5, def))) == def
+    @test decoration(round(interval(typemax(Int)//1))) == com
+    @test decoration(round(interval(typemax(Int)//2))) == dac
     @test isguaranteed(round(interval(1.2, 1.8)))
     @test !isguaranteed(round(convert(Interval{Float64}, 1)))
     r = @test_logs (:warn,) round(nai(Float64))
@@ -163,4 +262,15 @@ end
             @test in_interval(round(t, RoundNearestTiesAway), round(x, RoundNearestTiesAway))
         end
     end
+end
+
+@testset "NaI with rational bounds, round with keywords, sign of an empty box" begin
+    for f ∈ (floor, ceil, trunc, round, x -> round(x, RoundNearestTiesAway))
+        @test isnai(@test_logs (:warn,) f(nai(Interval{Rational{Int64}})))
+    end
+    @test_throws ArgumentError round(interval(0.04, 0.06); sigdigits = 1)
+    @test_throws ArgumentError round(interval(0.04, 0.06), RoundUp; digits = 1)
+    @test isequal_interval(round(interval(1.5, 2.5)), interval(2.0))
+    s = sign(complex(emptyinterval(), interval(2.0) * 1))
+    @test isempty_interval(s) & !isguaranteed(real(s)) & !isguaranteed(imag(s))
 end

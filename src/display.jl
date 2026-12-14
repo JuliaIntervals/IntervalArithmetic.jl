@@ -189,7 +189,7 @@ end
 
 #
 
-function _str_basic_repr(a::BareInterval{<:AbstractFloat}, format::Symbol)
+function _str_basic_repr(a::BareInterval{<:FloatNumType}, format::Symbol)
     # `format` is either `:infsup`, `:midpoint` or `:full`
     isempty_interval(a) && return "∅"
     lo, hi = bounds(a) # do not use `inf(a)` to avoid `-0.0`
@@ -294,7 +294,7 @@ function _str_basic_repr(a::BareInterval{Float16}, format::Symbol)
     end
 end
 
-function _str_basic_repr(a::BareInterval{<:Rational}, format::Symbol)
+function _str_basic_repr(a::BareInterval{<:RatNumType}, format::Symbol)
     # `format` is either `:infsup`, `:midpoint` or `:full`
     isempty_interval(a) && return "∅"
     if format === :midpoint
@@ -342,7 +342,7 @@ _count_sigdigits(s::AbstractString) = length(replace(split(s, r"[eE]")[1], '-' =
 # `[m_d - r_d, m_d + r_d]` encloses the original interval, both rounded to
 # `sigdigits` significant digits (`RoundNearest` for `m_d`, `RoundUp` for `r_d`)
 
-function _display_midpoint_radius(a::BareInterval{<:AbstractFloat}, sigdigits::Int)
+function _display_midpoint_radius(a::BareInterval{<:FloatNumType}, sigdigits::Int)
     m = mid(a)
     r = radius(a)
     isfinite(m) || return m, r

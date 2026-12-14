@@ -278,3 +278,8 @@ end
     @test mince!(u2, x, 2) === u2
     @test mapreduce((s, t) -> all(isequal_interval.(s, t)), &, u2, u)
 end
+
+@testset "bisect of an atomic interval checks α" begin
+    @test_throws DomainError bisect(interval(1.0), 0.0)
+    @test isempty_interval(bisect(interval(1.0))[2])
+end

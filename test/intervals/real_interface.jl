@@ -61,6 +61,15 @@ end
     @test (decoration(one(Interval{Float64})) == com) & isguaranteed(one(Interval{Float64}))
     @test !isguaranteed(zero(convert(Interval{Float64}, 1)))
     @test !isguaranteed(one(convert(Interval{Float64}, 1)))
+    # the constant of a value inherits its decoration
+    @test decoration(zero(interval(1, 2, trv))) == decoration(one(interval(1, 2, trv))) == trv
+    @test decoration(one(interval(1, 2))) == com
+    @test decoration(one(emptyinterval())) == trv
+    @test isnai(zero(nai())) & isnai(one(nai()))
+    @test decoration(real(zero(complex(interval(1, 2, trv), interval(1))))) == trv
+    @test decoration(typemax(interval(1, 2, trv))) == decoration(typemin(interval(1, 2, trv))) == trv
+    @test decoration(typemax(interval(1.0))) == dac
+    @test !isguaranteed(typemax(interval(1.0) + 1.0)) & isnai(typemin(nai()))
 
     @test isequal_interval(floatmin(typeof(a)), interval(floatmin(Float64)))
     @test isequal_interval(floatmax(typeof(a)), interval(floatmax(Float64)))
@@ -97,8 +106,6 @@ end
     @test (decoration(typemin(Interval{Float64})) == dac) & isguaranteed(typemin(Interval{Float64}))
     @test (decoration(typemax(Interval{Float64})) == dac) & isguaranteed(typemax(Interval{Float64}))
     @test bounds(typemin(Interval{Float32})) == (-Inf32, -floatmax(Float32))
-    @test_throws MethodError typemin(BareInterval{Rational{Int64}})
-    @test_throws MethodError typemax(BareInterval{Rational{Int64}})
 end
 
 @testset "eps" begin
@@ -119,7 +126,24 @@ end
     @test isequal_interval(eps(interval(1e-12, 1.0)), interval(eps(1e-12), eps(1.0)))
     @test decoration(eps(interval(1e-12, 1.0))) == def
     @test isequal_interval(eps(interval(1.0, 1.5)), interval(eps(1.0)))
-    @test decoration(eps(interval(1.0, 1.5))) == com
+    @test decoration(eps(interval(1.0, 1.5))) == dac # discontinuous at 1
+    @test decoration(eps(interval(1.0))) == dac
+    @test decoration(eps(interval(-1.5, -1.0))) == dac
+    @test decoration(eps(interval(nextfloat(1.0), 1.5))) == com
+    @test decoration(eps(interval(1.5, prevfloat(2.0)))) == com
+    @test decoration(eps(interval(1.5, 2.0))) == def
+    @test decoration(eps(interval(0.0))) == com
+    @test decoration(eps(interval(-floatmin(Float64), floatmin(Float64)))) == com
+    @test decoration(eps(interval(floatmin(Float64), prevfloat(2floatmin(Float64))))) == com
+    @test decoration(eps(interval(2floatmin(Float64), 3floatmin(Float64)))) == dac
+    @test decoration(eps(interval(1.0f0, 1.5f0))) == dac
+    @test decoration(eps(interval(big(1.0), big(1.5)))) == dac
+    @test decoration(eps(interval(big(1.25), big(1.5)))) == com
+    t = nextfloat(big(0.0))
+    @test in_interval(eps(t), eps(interval(big(-1.0), big(1.0)))) # `eps` underflows near `0`
+    @test isequal_interval(eps(bareinterval(big(0.0), t)), bareinterval(eps(t), eps(big(0.0))))
+    @test decoration(eps(interval(big(0.0)))) == dac
+    @test decoration(eps(interval(big(0.0), t))) == def
     @test isequal_interval(eps(interval(-3.0, 1.0)), interval(eps(0.0), eps(3.0)))
     @test isequal_interval(eps(interval(-1.0, 2.0)), interval(eps(0.0), eps(2.0)))
     @test isequal_interval(eps(interval(1.0, Inf)), interval(eps(1.0), Inf))
@@ -138,7 +162,6 @@ end
 @testset "hash" begin
     @test hash(bareinterval(1, 2)) == hash(bareinterval(1, 2))
     @test hash(interval(1, 2)) == hash(interval(1, 2))
-    @test hash(interval(1, 2)) == hash(interval(1, 2, def))
     @test hash(interval(1, 2)) == hash(convert(Interval{Float64}, interval(1, 2)))
     @test hash(bareinterval(-0.0)) == hash(bareinterval(0.0))
 
@@ -158,6 +181,14 @@ end
     @test hash(x) != hash(y)
 
     @test Dict(interval(1, 2) => 1)[interval(1, 2)] == 1
+
+    # structural identity, consistent with `hash`
+    @test !isequal(interval(1, 2), interval(1, 2, def))
+    @test !isequal(interval(1), convert(Interval{Float64}, 1))
+    @test !isequal(interval(1), 1) & !isequal(1.0, interval(1)) & !isequal(complex(interval(1), interval(0)), interval(1))
+    @test isequal(nai(), nai()) & isequal(complex(interval(1), interval(2)), complex(interval(1), interval(2)))
+    @test length(Set([interval(1, 2), interval(1, 2, def), interval(1, 2)])) == 2
+    @test isequal(exact(big(1)), exact(big(1))) & (hash(exact(1)) == hash(exact(1)))
 end
 
 @testset "== and <" begin
@@ -196,7 +227,32 @@ end
     @test isequal(emptyinterval(Interval{Float64}), emptyinterval(Interval{Float64}))
     @test emptyinterval(Interval{Float64}) != interval(1, 2)
     @test_throws InconclusiveBooleanOperation emptyinterval(Interval{Float64}) == nai(Interval{Float64})
-    @test emptyinterval(Interval{Float64}) < interval(1)
+    @test_throws InconclusiveBooleanOperation emptyinterval(Interval{Float64}) < interval(1)
+    @test_throws InconclusiveBooleanOperation interval(π) == π
+    @test_throws InconclusiveBooleanOperation π == interval(3, 4)
+    @test_throws InconclusiveBooleanOperation complex(interval(3, 4), interval(0)) == π
+    @test interval(5, 6) != π
+    # an irrational is no element of an interval: `<` and `<=` decided by the bounds
+    lo, hi = Float64(π, RoundDown), Float64(π, RoundUp)
+    @test (interval(lo) < π) & (interval(lo) <= π) & (π < interval(hi)) & (interval(Float32, 4) >= π) & (interval(-Inf, 3) < π)
+    @test interval(7074237752028441//2251799813685248) > π
+    @test_throws InconclusiveBooleanOperation interval(3, 4) < π
+    @test_throws InconclusiveBooleanOperation emptyinterval() <= π
+    # a non-finite number compares the same way with every element
+    x = interval(1, 2)
+    @test (x < Inf) & (x <= Inf) & (-Inf < x) & (x >= -Inf) & (x != Inf) & !(x > Inf) & !(x < -Inf)
+    @test !(x == NaN) & !(x < NaN) & !(NaN <= x) & !(emptyinterval() == Inf)
+    @test interval(BigFloat, 1) < big(Inf)
+    @test_throws InconclusiveBooleanOperation emptyinterval() < Inf
+    @test_throws InconclusiveBooleanOperation nai() == Inf
+    @test_throws InconclusiveBooleanOperation x == 1.5
+    @test (interval(Float64(π)) != π) & (emptyinterval() != π) & (π != interval(1, 2))
+    @test_throws InconclusiveBooleanOperation nai() == π
+    @test (exact(big(1)) == exact(big(1))) & iszero(exact(-0.0)) & iszero(exact(big(0))) & (exact(1) != exact(2))
+    @test exact(1) == 1
+    @test_throws InconclusiveBooleanOperation interval(1) < emptyinterval(Interval{Float64})
+    @test_throws InconclusiveBooleanOperation emptyinterval(Interval{Float64}) < emptyinterval(Interval{Float64})
+    @test strictprecedes(emptyinterval(Interval{Float64}), interval(1)) & strictprecedes(interval(1), emptyinterval(Interval{Float64}))
 
     @test isequal_interval(maximum([interval(1, 2), interval(3, 4)]), interval(3, 4))
     @test all(isequal_interval.(sort([interval(3, 4), interval(1, 2)]), [interval(1, 2), interval(3, 4)]))
@@ -368,4 +424,19 @@ end
 @testset "Real behaviour" begin
     @test size(interval(1)) == ()
     @test isequal_interval(real(interval(-1, 1)), interval(-1, 1))
+end
+
+@testset "typemin and typemax of rational intervals" begin
+    @test isequal_interval(typemin(Interval{Rational{Int}}), interval(Rational{Int}, -1//0, typemin(Int)))
+    @test isequal_interval(typemax(BareInterval{Rational{Int8}}), bareinterval(Rational{Int8}, 127, 1//0))
+    @test_throws ArgumentError typemin(Interval{Rational{BigInt}})
+end
+
+@testset "< answers whenever every pair agrees; abstract promotion" begin
+    @test !(interval(1, 2) < interval(1)) & !(interval(1) < interval(1)) & (interval(0) < interval(1, 2))
+    @test_throws InconclusiveBooleanOperation interval(1) < interval(1, 2)
+    @test promote_type(Interval, Interval{Float64}) === Interval
+    @test vcat(Interval[], Interval{Float64}[]) isa Vector{Interval}
+    x = interval(1.0)
+    @test convert(Interval{Float64}, x) === x
 end

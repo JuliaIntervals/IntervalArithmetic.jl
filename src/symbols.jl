@@ -27,7 +27,7 @@ julia> using IntervalArithmetic.Symbols
 julia> setdisplay(:full);
 
 julia> (1//1)..π
-Interval{Rational{Int64}}(1//1, 85563208//27235615, com, true)
+Interval{Rational{Int64}}(1//1, 7074237752028441//2251799813685248, com, true)
 
 julia> 0.1..0.3
 Interval{Float64}(0.1, 0.3, com, true)
@@ -63,7 +63,7 @@ julia> 0 ± π
 Interval{Float64}(-3.1415926535897936, 3.1415926535897936, com, true)
 
 julia> 0//1 ± π
-Interval{Rational{Int64}}(-85563208//27235615, 85563208//27235615, com, true)
+Interval{Rational{Int64}}(-7074237752028441//2251799813685248, 7074237752028441//2251799813685248, com, true)
 ```
 """
 ±(m, r) = interval(m, r; format = :midpoint)

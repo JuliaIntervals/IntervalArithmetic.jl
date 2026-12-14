@@ -52,10 +52,27 @@ end
 
     @test hash(exact(1)) == hash(1)
 
-    @test !isfinite(exact(Inf))
-    @test isinf(exact(Inf))
+    @test isfinite(exact(2.0))
     @test isinteger(exact(2.0))
-    @test isnan(exact(NaN))
+
+    # only finite real numbers can be exact
+    for v ∈ (Inf, -Inf, NaN, Inf32, NaN16, big(Inf), 1//0, -1//0, Int8(1)//Int8(0))
+        @test_throws DomainError exact(v)
+    end
+    @test_throws DomainError exact(complex(1.0, Inf))
+    @test_throws DomainError exact([1.0, NaN])
+    # an interval carries its own guarantee
+    @test_throws ArgumentError exact(interval(1))
+    @test_throws ArgumentError exact(interval(1) + 0.0)
+    @test_throws ArgumentError exact(complex(interval(1), interval(2)))
+    @test_throws ArgumentError exact([interval(1)])
+    @test_throws ArgumentError exact(bareinterval(1))
+    @test exact(π) isa ExactReal{Irrational{:π}}
+    @test exact(true) isa ExactReal{Bool}
+    @test exact(big(2)//3) isa ExactReal{Rational{BigInt}}
+    @test exact(big"0.5") isa ExactReal{BigFloat}
+    @test exact(Float16(0.5)) isa ExactReal{Float16}
+    @test has_exact_display(Inf) && has_exact_display(NaN)
 end
 
 @testset "Conversion and promotion" begin
@@ -138,11 +155,7 @@ end
     end
     @test exact(2.0) ^ 2 === 4.0
     @test exact(2.0) ^ exact(3) === 8.0
-    if VERSION ≥ v"1.11"
-        @test_throws DomainError exact(2) ^ (-2)
-    else
-        @test_throws InexactError exact(2) ^ (-2)
-    end
+    @test_throws DomainError exact(2) ^ (-2)
 
     let x = exact(1.5)
         @test x * exact(true) === exact(1.5)
@@ -158,6 +171,76 @@ end
         @test exact(true) / exact(2) === exact(0.5)
     end
 
+    # the product with an exact `Bool` is never a rounded product
+    for c ∈ (π, ℯ)
+        @test exact(c) * exact(true) === exact(c)
+        @test exact(true) * exact(c) === exact(c)
+        @test exact(c) * exact(false) === 0.0
+        @test exact(false) * exact(c) === 0.0
+        @test isequal_interval(interval(1) * (exact(c) * exact(true)), interval(c))
+        @test isguaranteed(interval(1) * (exact(c) * exact(true)))
+        @test !isguaranteed((exact(c) * exact(im)) * interval(1))
+    end
+    @test exact(-1.5) * exact(false) === exact(-0.0)
+    @test exact(false) * exact(-1.5f0) === exact(-0.0f0)
+    @test exact(0xff) * exact(true) === exact(0xff)
+    @test exact(typemin(Int)) * exact(true) === exact(typemin(Int))
+    @test exact(1//2) * exact(false) === exact(0//1)
+    @test @inferred(exact(2.5) * exact(false)) === exact(0.0)
+    @test @inferred(exact(2.5) * exact(im)) === complex(exact(0.0), exact(2.5))
+
+    # a result which is not a finite real number is not exact
+    @test exact(1) // exact(0) === 1//0
+    @test exact(-1//2) // exact(0//1) === -1//0
+    @test exact(1//2) / exact(0) === 1//0
+    @test exact(0//1) ^ exact(-1) === 1//0
+
+    # the sign of an exact quotient of integers or rationals is not wrapped
+    for T ∈ (Int8, Int64), d ∈ (-1, -3)
+        @test_throws OverflowError exact(typemin(T)) // exact(T(d))
+        @test_throws OverflowError exact(typemin(T)//T(1)) / exact(T(d))
+        @test_throws OverflowError exact(typemin(T)) / exact(T(d)//T(1))
+        @test_throws OverflowError exact(typemin(T)//T(1)) // exact(T(d)//T(1))
+        @test_throws OverflowError exact(typemin(T)) // T(d)
+        @test_throws OverflowError typemin(T) // exact(T(d))
+        @test_throws OverflowError interval(typemin(T)//T(1)) / interval(T(d)//T(1))
+    end
+    @test exact(typemin(Int)) // exact(1) === exact(typemin(Int)//1)
+    @test exact(-1) // exact(typemin(Int) + 1) === exact(1//typemax(Int))
+    @test exact(0) // exact(-3) === exact(0//1)
+
+    # only `1` and `-1` have an exact integer power with a negative exponent
+    for T ∈ (UInt8, UInt64, UInt128), p ∈ (-1, -2)
+        @test_throws DomainError exact(typemax(T)) ^ exact(p)
+        @test exact(one(T)) ^ exact(p) === exact(one(T))
+    end
+    @test exact(-1) ^ exact(-3) === exact(-1)
+    @test exact(-1) ^ exact(-2) === exact(1)
+    @test exact(true) ^ exact(-2) === exact(true)
+    @test_throws DomainError exact(0) ^ exact(-1)
+    @test_throws DomainError exact(2) ^ exact(-1)
+
+    # the sign of a plain number is not exact
+    @test copysign(exact(2), exact(-0.5)) === exact(-2)
+    @test flipsign(exact(-3), exact(-1//2)) === exact(3)
+    @test copysign(exact(0x05), exact(1)) === exact(0x05)
+    @test abs(exact(0x05)) === exact(0x05)
+    @test abs(exact(-2//3)) === exact(2//3)
+    @test copysign(exact(2), exact(-0.0)) === exact(2)
+    @test flipsign(exact(2.5), exact(-0.0)) === exact(2.5)
+    @test flipsign(exact(typemin(Int)), exact(1)) === exact(typemin(Int))
+    @test copysign(exact(typemin(Int)), exact(-1)) === exact(typemin(Int))
+    @test copysign(exact(2), exact(0)) === exact(2)
+    @test @inferred(flipsign(exact(2), exact(-1))) === exact(-2)
+    @test copysign(exact(2), -0.5) === -2
+    @test flipsign(exact(2), -0.5) === -2
+    @test nextpow(exact(2), 0.5) === 1
+    @test prevpow(exact(2), 5.0) === 4
+    @test flipsign(complex(exact(1), exact(2)), -0.5) === complex(-1, -2)
+    @test flipsign(complex(exact(1), exact(2)), exact(-1)) === complex(exact(-1), exact(-2))
+    @test !isguaranteed(interval(1) * copysign(exact(2), -0.5))
+    @test !isguaranteed(interval(1) * (@exact 3 / (1//0 + 2im)))
+
     @test exact(4) / exact(2) === exact(2.0)
     @test exact(1) / exact(2) === exact(0.5)
     @test exact(1) / exact(4) === exact(0.25)
@@ -170,6 +253,11 @@ end
     @test exact(1//2) / exact(2) === exact(1//4)
     @test exact(1//2) / exact(1//4) === exact(2//1)
     @test exact(1) / exact(1//4) === exact(4//1)
+    # infinite dividend and negative divisor: Base returns the opposite infinity
+    for (a, b) ∈ ((1//0, -2//1), (1//0, -2), (-1//0, -2//1), (-1//0, Int8(-3)), (1//0, 2), (-1//0, big(2)//3))
+        q = sign(a) * sign(b) > 0 ? 1//0 : -1//0
+        @test (a / exact(b) == a // exact(b) == q) & !(a / exact(b) isa ExactReal)
+    end
 
     @test exact(1.5) + exact(2.0) === 3.5
     @test exact(1.5) * exact(2.0) === 3.0
@@ -190,6 +278,8 @@ end
     @test exact(2.5) / exact(true) === exact(2.5)
     @test exact(1//3) / exact(true) === exact(1//3)
     @test (exact(t) / exact(true)).value === t
+    @test (exact(t) * exact(true)).value === t
+    @test (exact(true) * exact(t)).value === t
 
     @test exact(true) / exact(typemin(Int64)) === exact(-0x1p-63)
     @test exact(1) / exact(typemin(Int64)) === exact(-0x1p-63)
@@ -275,16 +365,6 @@ end
         @test isempty_interval(e / exact(1.0))
     end
 
-    let x = bareinterval(1.0, 2.0)
-        for v ∈ (Inf, -Inf, NaN)
-            @test isempty_interval(@test_logs (:warn, r"ill-formed bare interval") x + exact(v))
-            @test isempty_interval(@test_logs (:warn,) x - exact(v))
-            @test isempty_interval(@test_logs (:warn,) exact(v) - x)
-            @test isempty_interval(@test_logs (:warn,) x * exact(v))
-            @test isempty_interval(@test_logs (:warn,) x / exact(v))
-        end
-    end
-
     @test bounds(bareinterval(-Inf, 1.0) * exact(0.0)) == (0.0, 0.0)
     @test isempty_interval(bareinterval(1.0, 2.0) / exact(0.0))
 
@@ -320,6 +400,46 @@ end
     @test (@exact 1 + im * 2) === complex(exact(1), exact(2))
     @test (@exact 2im + 1) === complex(exact(1), exact(2))
     @test (@exact im * 2 + 1) === complex(exact(1), exact(2))
+    @test (@exact 1 - im * 2) === complex(exact(1), exact(-2))
+    @test (@exact 2im - 1) === complex(exact(-1), exact(2))
+    @test (@exact im * 2 - 1) === complex(exact(-1), exact(2))
+    @test (@exact 2.5im - 1.5) === complex(exact(-1.5), exact(2.5))
+    @test (@exact -im + 1) === complex(exact(1), exact(-1))
+    @test (@exact im - 1) === complex(exact(-1), exact(1))
+    @test isequal_interval(interval(1) * (@exact 2im - 1), interval(-1) + interval(2) * interval(im))
+
+    # every sign and ordering of the rewritten patterns agrees with the plain expression
+    for a ∈ (1, -3, 2.5, -0.5), b ∈ (2, -7, 0.25, -1.5)
+        typeof(a) == typeof(b) || continue
+        for t ∈ (:($b * im), :(im * $b)), ex ∈ (:($a + $t), :($t + $a), :($a - $t), :($t - $a))
+            z = @eval @exact $ex
+            @test z isa Complex{ExactReal{typeof(a)}}
+            @test (real(z).value, imag(z).value) === reim(@eval $ex)
+        end
+    end
+    for a ∈ (1, -3, 2.5, -0.5), ex ∈ (:($a + im), :(im + $a), :($a - im), :(-im + $a), :(im - $a), :(-im - $a))
+        z = @eval @exact $ex
+        @test (z isa Complex{ExactReal{typeof(a)}}) | (z isa Complex{typeof(a)})
+        @test (Float64(real(z)), Float64(imag(z))) == reim(@eval $ex)
+    end
+
+    # the sign change of an unsigned literal is checked
+    @test_throws OverflowError @exact 0x01 - im
+    @test_throws OverflowError @exact -im + 0x01
+    @test_throws OverflowError @exact 0x01 - 0x02 * im
+    @test_throws OverflowError @exact 0x02 * im - 0x01
+    @test (@exact true - im) === complex(exact(1), exact(-1))
+
+    # the rewriting does not depend on the bindings of the caller's module
+    let m = Module()
+        Core.eval(m, :(one(x) = 5; zero(x) = 5; complex(x, y) = 5; exact(x) = 5))
+        @test Core.eval(m, :($IntervalArithmetic.@exact 1 + im)) === complex(exact(1), exact(1))
+        @test Core.eval(m, :($IntervalArithmetic.@exact 1 - im)) === complex(exact(1), exact(-1))
+        @test Core.eval(m, :($IntervalArithmetic.@exact 2im)) === complex(exact(0), exact(2))
+        @test Core.eval(m, :($IntervalArithmetic.@exact 1 + 2im)) === complex(exact(1), exact(2))
+        @test Core.eval(m, :($IntervalArithmetic.@exact 1 - 2im)) === complex(exact(1), exact(-2))
+        @test Core.eval(m, :($IntervalArithmetic.@exact 2im - 1)) === complex(exact(-1), exact(2))
+    end
 
     @exact function f(x)
         return x^2 - 2x + 1
@@ -345,4 +465,9 @@ end
     h = @exact (x -> 2x + 1)
     @test isguaranteed(h(interval(1)))
     @test isequal_interval(h(interval(1)), interval(3))
+end
+
+@testset "ExactReal equality across value types" begin
+    @test (exact(1) == exact(1.0)) & (exact(1//2) == exact(0.5)) & (exact(big(1.0)) == exact(1.0)) & (exact(1) != exact(2.0))
+    @test !iszero(exact(π)) & !isone(exact(π))
 end

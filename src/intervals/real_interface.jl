@@ -34,7 +34,9 @@ for f ∈ (:zero, :one, :floatmin, :floatmax)
         Base.$f(::BareInterval{T}) where {T<:NumTypes} = $f(BareInterval{T})
 
         Base.$f(::Type{Interval{T}}) where {T<:NumTypes} = _unsafe_interval($f(BareInterval{T}), com, true)
-        Base.$f(x::Interval{T}) where {T<:NumTypes} = _unsafe_interval($f(BareInterval{T}), com, isguaranteed(x))
+        # conservative: generic code may return the constant in place of a computation with `x`
+        Base.$f(x::Interval{T}) where {T<:NumTypes} =
+            isnai(x) ? x : _unsafe_interval($f(BareInterval{T}), decoration(x), isguaranteed(x))
     end
 end
 
@@ -45,44 +47,83 @@ Base.one(::Type{Complex{Interval{T}}}) where {T<:NumTypes} = complex(one(Interva
 Base.one(x::Complex{<:Interval}) = complex(one(real(x)), zero(imag(x)))
 
 Base.typemin(::Type{BareInterval{T}}) where {T<:NumTypes} =
-    _unsafe_bareinterval(T, typemin(T), nextfloat(typemin(T)))
+    _unsafe_bareinterval(T, typemin(T), _finitemin(T))
 Base.typemin(::Type{Interval{T}}) where {T<:NumTypes} =
     _unsafe_interval(typemin(BareInterval{T}), dac, true)
 
 Base.typemax(::Type{BareInterval{T}}) where {T<:NumTypes} =
-    _unsafe_bareinterval(T, prevfloat(typemax(T)), typemax(T))
+    _unsafe_bareinterval(T, _finitemax(T), typemax(T))
 Base.typemax(::Type{Interval{T}}) where {T<:NumTypes} =
     _unsafe_interval(typemax(BareInterval{T}), dac, true)
 
-Base.eps(::Type{BareInterval{T}}) where {T<:AbstractFloat} =
-    _unsafe_bareinterval(T, eps(T), eps(T))
-function Base.eps(x::BareInterval{T}) where {T<:AbstractFloat}
-    isempty_interval(x) && return x
-    # `eps` is even and non-decreasing in magnitude, so the range of `eps` over
-    # `x` is attained at `mig(x)` and `mag(x)`; note that `eps(±Inf)` is `NaN`
-    m = mag(x)
-    return _unsafe_bareinterval(T, eps(mig(x)), ifelse(isinf(m), m, eps(m)))
+for f ∈ (:typemin, :typemax) # as `zero` and `one`
+    @eval Base.$f(x::Interval{T}) where {T<:NumTypes} =
+        isnai(x) ? x : _unsafe_interval($f(BareInterval{T}), min(decoration(x), dac), isguaranteed(x))
 end
 
-Base.eps(::Type{Interval{T}}) where {T<:AbstractFloat} =
+"""
+    eps(x::BareInterval)
+    eps(x::Interval)
+
+Enclose `eps(t)` for every `t` in `x`. As Base's `eps`, for `BigFloat` bounds
+it is computed at the current precision, not at the precision of the bounds.
+"""
+Base.eps(::Type{BareInterval{T}}) where {T<:FloatNumType} =
+    _unsafe_bareinterval(T, eps(T), eps(T))
+function Base.eps(x::BareInterval{T}) where {T<:FloatNumType}
+    isempty_interval(x) && return x
+    # `eps` is even and non-decreasing in magnitude, except that for `BigFloat`
+    # it underflows to `0` near `0` while `eps(0) > 0`; `eps(±Inf)` is `NaN`
+    m = mig(x)
+    M = mag(x)
+    lo = eps(m)
+    hi = ifelse(isinf(M), M, eps(M))
+    iszero(m) || return _unsafe_bareinterval(T, lo, hi)
+    iszero(M) && return _unsafe_bareinterval(T, lo, lo)
+    return _unsafe_bareinterval(T, min(lo, eps(nextfloat(m))), max(lo, hi))
+end
+
+Base.eps(::Type{Interval{T}}) where {T<:FloatNumType} =
     _unsafe_interval(eps(BareInterval{T}), com, true)
-function Base.eps(x::Interval{T}) where {T<:AbstractFloat}
+function Base.eps(x::Interval{T}) where {T<:FloatNumType}
     isnai(x) && return x
     r = eps(bareinterval(x))
-    # `eps` is a step function; it is continuous on `x` if and only if it is constant
-    d = min(decoration(x), ifelse(isthin(r) & isbounded(r), com, def))
+    d = min(decoration(x), _step_decoration(r, _eps_jump(mig(bareinterval(x)), inf(r))))
     return _unsafe_interval(r, d, isguaranteed(x))
+end
+
+# whether `eps` jumps at `±m`, given `e = eps(m)`: at a power of two above `floatmin(T)`
+_eps_jump(m::T, e::T) where {T<:Base.IEEEFloat} = (m == e / eps(T)) & (m > floatmin(T))
+# near `0`, where `eps` underflows, a jump is assumed
+function _eps_jump(m::T, e::T) where {T<:AbstractFloat}
+    p = prevfloat(m)
+    return !(p > 0) | (eps(p) != e)
+end
+
+"""
+    isequal(x::BareInterval, y::BareInterval)
+    isequal(x::Interval, y::Interval)
+
+Structural identity: the bounds, and for an `Interval` the decoration and the NG
+flag, are identical. An interval is not `isequal` to a number. Note that equality
+of intervals as sets is given by [`isequal_interval`](@ref).
+"""
+Base.isequal(x::BareInterval, y::BareInterval) = isequal(inf(x), inf(y)) & isequal(sup(x), sup(y))
+Base.isequal(x::Interval, y::Interval) = isequal(_bareinterval(x), _bareinterval(y)) &
+    (decoration(x) == decoration(y)) & (isguaranteed(x) == isguaranteed(y))
+for T ∈ (:Number, :AbstractFloat, :Complex) # `AbstractFloat` and `Complex` resolve ambiguities
+    @eval Base.isequal(::Interval, ::$T) = false
+    @eval Base.isequal(::$T, ::Interval) = false
 end
 
 """
     hash(x::BareInterval, h::UInt)
     hash(x::Interval, h::UInt)
 
-Compute the integer hash code for an interval. Note that equality of intervals
-is given by [`isequal_interval`](@ref) rather than the `==` operator.
+Compute the integer hash code for an interval, consistent with `isequal`.
 """
 Base.hash(x::BareInterval, h::UInt) = hash(sup(x), hash(inf(x), hash(BareInterval, h)))
-Base.hash(x::Interval, h::UInt) = hash(sup(x), hash(inf(x), hash(Interval, h)))
+Base.hash(x::Interval, h::UInt) = hash(isguaranteed(x), hash(decoration(x), hash(_bareinterval(x), hash(Interval, h))))
 
 #
 
@@ -105,15 +146,45 @@ function _pointwise_equal(x, y)
 end
 
 Base.:(==)(x::BareInterval, y::BareInterval) = _pointwise_equal(x, y)
-Base.:(==)(x::Interval, y::Interval) = _pointwise_equal(x, y) # also returned when calling `≤`, `≥`, `isequal`
+Base.:(==)(x::Interval, y::Interval) = _pointwise_equal(x, y) # also returned when calling `≤`, `≥`
 Base.:(==)(x::Complex{<:Interval}, y::Complex{<:Interval}) = _pointwise_equal(x, y)
 Base.:(==)(x::Complex{<:Interval}, y::Interval) = _pointwise_equal(x, y)
 Base.:(==)(x::Interval, y::Complex{<:Interval}) = _pointwise_equal(x, y)
+# an irrational is not a value of any bound type, so it equals no thin interval
+function Base.:(==)(x::Interval, y::AbstractIrrational)
+    isnai(x) | in_interval(y, x) && return throw(InconclusiveBooleanOperation("$x == $y", "in_interval"))
+    return false
+end
+Base.:(==)(x::AbstractIrrational, y::Interval) = y == x
+function Base.:<(x::Interval, y::AbstractIrrational)
+    isnai(x) | isempty_interval(x) && return throw(InconclusiveBooleanOperation("$x < $y", "in_interval"))
+    _lt(sup(x), y) && return true
+    _lt(y, inf(x)) && return false
+    return throw(InconclusiveBooleanOperation("$x < $y", "in_interval"))
+end
+function Base.:<(x::AbstractIrrational, y::Interval)
+    isnai(y) | isempty_interval(y) && return throw(InconclusiveBooleanOperation("$x < $y", "in_interval"))
+    _lt(x, inf(y)) && return true
+    _lt(sup(y), x) && return false
+    return throw(InconclusiveBooleanOperation("$x < $y", "in_interval"))
+end
+Base.:<=(x::Interval, y::AbstractIrrational) = x < y
+Base.:<=(x::AbstractIrrational, y::Interval) = x < y
+# a non-finite number compares the same way with every real number, hence with every element of an interval
+for op ∈ (:(==), :<, :<=)
+    @eval begin
+        Base.$op(x::Interval, y::AbstractFloat) = isfinite(y) ? $op(promote(x, y)...) : (_check_nonfinite($op, x, "$x $($op) $y"); $op(0, y))
+        Base.$op(x::AbstractFloat, y::Interval) = isfinite(x) ? $op(promote(x, y)...) : (_check_nonfinite($op, y, "$x $($op) $y"); $op(x, 0))
+    end
+end
+# `<` throws for an empty interval, as between intervals
+_check_nonfinite(op, x::Interval, s) = isnai(x) | ((op !== ==) & isempty_interval(x)) && throw(InconclusiveBooleanOperation(s, "isnai"))
 
 function Base.:<(x::Interval, y::Interval)
+    # `strictprecedes` is vacuously true in both directions when an interval is empty
+    isempty_interval(x) | isempty_interval(y) && throw(InconclusiveBooleanOperation("$x < $y", "strictprecedes"))
     strictprecedes(x, y) && return true
-    strictprecedes(y, x) && return false
-    isthin(x) & isthin(y) && return !isequal_interval(x, y)
+    precedes(y, x) && return false
     return throw(InconclusiveBooleanOperation("$x < $y", "strictprecedes"))
 end
 
@@ -129,7 +200,7 @@ function Base.isinteger(x::Interval)
     return throw(InconclusiveBooleanOperation("isinteger($x)", "isthininteger"))
 end
 
-function Base.issubnormal(x::Interval{T}) where {T<:AbstractFloat}
+function Base.issubnormal(x::Interval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return false
     lo, hi = bounds(x)
     y = floatmin(T)
@@ -166,9 +237,12 @@ for (f, g) ∈ ((:intersect, :intersect_interval), (:union, :hull), (:setdiff, :
     @eval Base.$f(::Interval, ::Any...) = throw(ArgumentError($msg))
 end
 
-# otherwise, Base iterates the interval as a scalar and silently returns an empty set
-Base.intersect(::AbstractSet, ::Interval, ::Any...) =
-    throw(ArgumentError("`intersect` is purposely not supported for intervals. See instead `intersect_interval`"))
+# otherwise, Base iterates the interval as a scalar and silently returns an empty set,
+# or fails to put the first argument in a set of intervals
+for T ∈ (:Any, :AbstractSet, :Interval) # `AbstractSet` and `Interval` resolve ambiguities
+    @eval Base.intersect(::$T, ::Interval, ::Any...) =
+        throw(ArgumentError("`intersect` is purposely not supported for intervals. See instead `intersect_interval`"))
+end
 
 # set operations not caught above (e.g. `intersect(1, x)`) end up calling `union!`
 const _SET_OPERATIONS_ERROR_MESSAGE = "set operations (`union`, `union!`, `intersect`, `setdiff`, `symdiff`, `issetequal`) are purposely not supported for intervals. See instead `hull`, `intersect_interval`, `interiordiff` or `isequal_interval`"

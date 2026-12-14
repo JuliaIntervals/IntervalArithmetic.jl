@@ -260,8 +260,39 @@ end
     @test !in_interval(0, emptyinterval(BareInterval{Float64}))
     @test !in_interval(1, emptyinterval())
 
+    # a `BigFloat` bound and a rational are compared exactly
+    h = setprecision(() -> big(1) / 3, BigFloat, 2000)
+    @test in_interval(1//3, bareinterval(prevfloat(h), h)) != in_interval(1//3, bareinterval(h, nextfloat(h)))
+    @test !isequal_interval(bareinterval(h), bareinterval(1//3)) & isequal_interval(bareinterval(big(0.5)), bareinterval(1//2))
+
     @test in_interval(1 + 0im, bareinterval(0, 2))
     @test !in_interval(1 + 1im, bareinterval(0, 2))
+    # irrationals and `Rational{BigInt}` bounds
+    for c ∈ (π, ℯ, MathConstants.φ, MathConstants.γ, MathConstants.catalan)
+        x = bareinterval(Rational{BigInt}, c)
+        y = setprecision(() -> bareinterval(Rational{BigInt}, c), BigFloat, 400)
+        @test in_interval(c, x) & in_interval(c, interval(Rational{BigInt}, c))
+        @test in_interval(c, bareinterval(inf(x), 1//0)) & in_interval(c, bareinterval(-1//0, sup(x)))
+        @test !in_interval(c, bareinterval(sup(x) + 1, 1//0)) & !in_interval(c, bareinterval(-1//0, inf(x) - 1))
+        # one enclosure of `c`, at the precision of `BigFloat`
+        @test_throws IntervalArithmetic.InconclusiveBooleanOperation in_interval(c, y)
+        @test setprecision(BigFloat, 512) do
+            in_interval(c, y) & !in_interval(c, bareinterval(sup(y), 1//0)) & !in_interval(c, bareinterval(-1//0, inf(y)))
+        end
+        # a rational strictly between `big(c)` and `c`
+        r = Rational{BigInt}(big(c))
+        z = setprecision(() -> bareinterval(Rational{BigInt}, c), BigFloat, 1024)
+        q = r < inf(z) ? inf(z) : sup(z)
+        @test (r < q < sup(z)) | (inf(z) < q < r)
+        @test_throws IntervalArithmetic.InconclusiveBooleanOperation r < q ? interval(c, q) : interval(q, c)
+        @test setprecision(() -> isnai(r < q ? interval(c, q) : interval(q, c)), BigFloat, 2048)
+        @test !isthin(bareinterval(big(c)), c)
+        @test !in_interval(c, emptyinterval(BareInterval{Rational{BigInt}}))
+    end
+    # two irrationals: identical, or separated by an enclosure
+    cs = (π, ℯ, MathConstants.φ, MathConstants.γ, MathConstants.catalan)
+    @test all(IntervalArithmetic._cmp(a, b) == cmp(big(a), big(b)) for a ∈ cs, b ∈ cs)
+    @test isnai(interval(π, ℯ)) & !isnai(interval(ℯ, π)) & !isnai(interval(π, π))
     @test_throws MethodError in_interval(interval(1), bareinterval(0, 2))
     @test_throws ArgumentError in_interval(bareinterval(1, 2), bareinterval(0, 2))
     @test_throws ArgumentError in_interval(interval(3, 4), interval(3, 4))
@@ -324,6 +355,10 @@ end
     @test isnai(complex(nai(), interval(1)))
     @test isnai(complex(interval(1), nai()))
     @test !isnai(complex(interval(1), interval(2)))
+    @test isnai([interval(1), nai()])
+    @test !isnai([interval(1), emptyinterval()])
+    @test isequal_interval([[interval(1)], [interval(2)]], [[interval(1)], [interval(2)]])
+    @test !isempty_interval([[interval(1)], [nai()]])
 end
 
 @testset "isbounded, isunbounded and iscommon" begin
@@ -449,4 +484,29 @@ end
     end
     @test !(@test_logs in_interval(1, n))
     @test @test_logs isnai(n)
+end
+
+@testset "boxes with an empty or NaI component" begin
+    E = emptyinterval()
+    @test !isdisjoint_interval([nai(), interval(0, 1)], [interval(0, 1), interval(2, 3)])
+    @test issubset_interval([E, interval(5, 6)], [interval(0, 1), interval(0, 1)])
+    @test !issubset_interval([interval(0, 1), interval(0, 1)], [E, interval(5, 6)])
+    @test isequal_interval([E, interval(1, 2)], [interval(1, 2), E])
+    @test !isstrictsubset([E, interval(1, 2)], [interval(1, 2), E])
+    @test isinterior([E, interval(9, 9)], [interval(0, 1), interval(0, 1)])
+    @test isdisjoint_interval([interval(0, 1), interval(0, 1)], [E, interval(0, 1)])
+    @test isbounded(complex(E, entireinterval()))
+    @test !isunbounded(complex(E, entireinterval()))
+    @test issubset_interval(complex(interval(5, 6), E), interval(0, 1))
+    @test isequal_interval(complex(E, interval(1)), complex(interval(1), E))
+    @test !isdisjoint_interval(complex(nai(), interval(2)), interval(0, 5))
+    @test isinterior(interval(0.5), complex(interval(0, 1), interval(-1, 1)))
+    @test !isunbounded(complex(nai(), interval(1)))
+    @test !isbounded(complex(nai(), E))
+    @test !isempty_interval(complex(nai(), E))
+    @test !isempty_interval([nai(), E])
+    @test isatomic(complex(E, interval(0, 1)))
+    @test issubset_interval([[E], [interval(5, 6)]], [[interval(0, 1)], [interval(0, 1)]])
+    @test isequal_interval([[interval(1)], [interval(2)]], [[interval(1)], [interval(2)]])
+    @test_throws DimensionMismatch issubset_interval([interval(1)], [interval(1), interval(2)])
 end

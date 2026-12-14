@@ -24,6 +24,8 @@ Base.abs(x::Complex{<:Interval}) = hypot(real(x), imag(x))
     abs2(x::Interval)
 
 Implement the square absolute value. Its behaviour depends on the current [`PowerMode`](@ref).
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
 Base.abs2(x::BareInterval) = _select_pown(x, 2) # not in the IEEE Standard 1788-2015
 
@@ -51,6 +53,7 @@ for f ∈ (:min, :max)
         Base.$f(x::BareInterval, y::BareInterval) = $f(promote(x, y)...)
 
         function Base.$f(x::Interval, y::Interval)
+            x, y = promote(x, y) # converting a bound may lower the decoration
             r = $f(bareinterval(x), bareinterval(y))
             d = min(decoration(x), decoration(y))
             t = isguaranteed(x) & isguaranteed(y)

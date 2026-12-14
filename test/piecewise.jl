@@ -260,7 +260,7 @@ end
     @test x isa Interval{Float32}
     @test isequal_interval(x, interval(Float32, 1, 1)) && decoration(x) === com && isguaranteed(x)
 
-    @test isguaranteed(p(convert(Interval{Float64}, 0.5)))
+    @test !isguaranteed(p(convert(Interval{Float64}, 0.5)))
     @test !isguaranteed(p(convert(Interval{Float64}, 1.5)))
     @test !isguaranteed(p(convert(Interval{Float64}, 5)))
 
@@ -282,6 +282,58 @@ end
     pgap = Piecewise(Domain{:closed,:closed}(0, 1) => (@exact Returns(1.0)), Domain{:closed,:closed}(2, 3) => (@exact Returns(2.0)))
     x = pgap(interval(0.5, 2.5))
     @test isequal_interval(x, interval(1, 2)) && decoration(x) === trv
+end
+
+@testset "Propagation of the input" begin
+    constants = (@exact(Returns(1.2)), Returns(exact(1.2)), x -> exact(1.2), x -> interval(1.2), Returns(1.2))
+    for (k, c) ∈ enumerate(constants), T ∈ (Float16, Float32, Float64, BigFloat, Rational{Int})
+        p = Piecewise(Domain{:closed,:closed}(0, 1) => c, Domain{:open,:closed}(1, 2) => identity)
+        allconstant = Piecewise(Domain{:closed,:closed}(0, 1) => c, Domain{:open,:closed}(1, 2) => c)
+        tc = k != 5
+        for d ∈ (com, dac, def, trv), t ∈ (true, false)
+            x = IntervalArithmetic._unsafe_interval(bareinterval(T, 1//4, 3//4), d, t)
+            y = p(x)
+            @test y isa Interval{T}
+            @test in_interval(1.2, y)
+            @test decoration(y) === d
+            @test isguaranteed(y) == (t & tc)
+
+            x = IntervalArithmetic._unsafe_interval(bareinterval(T, 1//4, 7//4), d, t)
+            @test decoration(p(x)) === min(d, def)
+            @test isguaranteed(p(x)) == (t & tc)
+
+            x = IntervalArithmetic._unsafe_interval(bareinterval(T, 1//4, 3), d, t)
+            @test decoration(allconstant(x)) === trv
+            @test isguaranteed(allconstant(x)) == (t & tc)
+
+            x = IntervalArithmetic._unsafe_interval(bareinterval(T, 3, 4), d, t)
+            @test isempty_interval(p(x)) && decoration(p(x)) === trv
+            @test isguaranteed(p(x)) == t
+        end
+        @test isnai(p(nai(T))) && isnai(allconstant(nai(T)))
+        e = allconstant(emptyinterval(T))
+        @test isempty_interval(e) && decoration(e) === trv && isguaranteed(e)
+    end
+
+    step = Piecewise(
+        Domain{:open,:closed}(-Inf, 0) => (@exact Returns(0)),
+        Domain{:open,:closed}(0, Inf) => (@exact Returns(1))
+    )
+    @test step(interval(1, Inf)) === interval(1, 1, dac)
+    @test step(sqrt(interval(-1, 4))) === interval(0, 1, trv)
+    @test step(interval(1, 2) + 1) === convert(Interval{Float64}, 1.0)
+
+    # the bounds of the domains do not determine the bound type of the input of a piece
+    third = Piecewise(Domain{:closed,:closed}(0, 1) => x -> x / exact(3))
+    y = third(interval(BigFloat, -1, 2))
+    @test isequal_interval(y, interval(BigFloat, 0, 1) / exact(3)) && decoration(y) === trv
+
+    # a bound of a domain representable in its own type is not rounded beyond it
+    sq = Piecewise(Domain{:closed,:open}(-1, 0.1) => (@exact Returns(0)), Domain{:closed,:closed}(0.1, 1) => (x -> sqrt(x - exact(0.1))); continuity = [0])
+    for T ∈ (Float16, Float32, Float64, BigFloat)
+        y = sq(interval(T, 0, 1))
+        @test y isa Interval{T} && decoration(y) === com && in_interval(sqrt(1 - big(0.1)), y)
+    end
 end
 
 @testset "Real evaluation" begin
@@ -361,4 +413,13 @@ end
     @test decoration(f(interval(0.5, 1.5))) === def
     @test decoration(f(interval(1.5, 2.5))) === com
     @test decoration(f(interval(2.5, 3.5))) === com
+end
+
+@testset "unbounded inputs, one-sided junctions, no piece" begin
+    myabs = Piecewise(Domain{:open,:closed}(-Inf, 0) => x -> -x, Domain{:open,:open}(0, Inf) => identity)
+    @test decoration(myabs(interval(1.0, Inf))) == dac
+    @test decoration(myabs(interval(-Inf, -1.0))) == dac
+    @test decoration(myabs(interval(-1.0, 0.0))) == com # one piece only
+    @test decoration(myabs(interval(0.0, 1.0))) == def # the value at 0 comes from the other piece
+    @test_throws ArgumentError Piecewise()
 end

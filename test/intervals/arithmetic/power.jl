@@ -27,7 +27,7 @@ end
 @testset "^ operator" begin
     @test isequal_interval(bareinterval(2, 3) ^ bareinterval(2), bareinterval(4.0, 9.0))
     @test isequal_interval(bareinterval(2.0) ^ bareinterval(0.5), bareinterval(1.414213562373095, 1.4142135623730951))
-    @test_throws InexactError bareinterval(2.0) ^ bareinterval(1e300)
+    @test isequal_interval(bareinterval(2.0) ^ bareinterval(1e300), bareinterval(floatmax(), Inf))
 
     r = interval(-1, 1) ^ interval(3)
     @test isequal_interval(r, interval(-1.0, 1.0))
@@ -50,6 +50,14 @@ end
     r = interval(2.0) ^ (1//2)
     @test isequal_interval(r, interval(1.414213562373095, 1.4142135623730951))
     @test !isguaranteed(r)
+
+    # a plain or exact base is converted alone: the exponent keeps its bound type
+    @test isthin((-1f0) ^ interval(16777217//1), -1)
+    @test isthin(exact(-1.0) ^ interval((2^53 + 1)//1), -1)
+    @test isthin(bareinterval(-1.0) ^ exact(2^53 + 1), -1)
+    @test isthin(exact(2) ^ bareinterval(3), 8)
+    @test !isguaranteed(2 ^ interval(3)) & isguaranteed(exact(2) ^ interval(3))
+    @test isequal_interval(ℯ ^ interval(1), exp(interval(1)))
 end
 
 @testset "literal powers" begin
@@ -142,6 +150,92 @@ end
     @test inf(real(z)) ≤ setprecision(() -> big(2.0)^BigFloat(a; precision = 4000), BigFloat, 4000)
 end
 
+@testset "complex powers of zero" begin
+    z0 = interval(0im)
+    for y ∈ (interval(0.5), interval(2.5), interval(1, 2), interval(0.5, 2.5), interval(1 + im), complex(interval(0.5, 2.5), interval(-1, 1)))
+        r = z0 ^ y
+        @test isthinzero(r)
+        @test decoration(r) == com
+    end
+    for y ∈ (interval(-1, 1), interval(0, 1), complex(interval(0, 1), interval(1)))
+        r = z0 ^ y
+        @test isthinzero(r)
+        @test decoration(r) == trv
+    end
+    for y ∈ (interval(-0.5), interval(-2, 0), interval(-1), interval(im), complex(interval(-1), interval(1)))
+        @test isempty_interval(z0 ^ y)
+    end
+    @test isthinone(z0 ^ interval(0))
+    @test isthinzero(sqrt(z0))
+    @test decoration(sqrt(z0)) == com
+    @test isthinzero(interval(0) ^ interval(1 + im))
+    @test isthinzero(z0 ^ 0.5) && !isguaranteed(z0 ^ 0.5)
+    @test isthinzero(sqrt(interval(BigFloat, 0im)))
+    @test isthinzero(sqrt(complex(interval(0//1), interval(0//1))))
+    @test decoration(z0 ^ interval(0.5, 1, def)) == def
+    @test decoration(complex(interval(0), interval(0, 0, trv)) ^ interval(0.5)) == trv
+
+    # non-thin base containing zero
+    for x ∈ (complex(interval(0, 1), interval(0)), complex(interval(0), interval(-1, 0)), complex(interval(-1, 1), interval(-1, 1)), complex(interval(0, 1), interval(0, 1))),
+            y ∈ (interval(0.5), interval(1.5), interval(0.25, 3.5), interval(1 + im))
+        r = x ^ y
+        @test in_interval(0, r)
+        @test decoration(r) == trv
+    end
+
+    # used by `asin` and `acos`
+    @test in_interval(π/2, asin(interval(1 + 0im)))
+    @test in_interval(0, acos(interval(1 + 0im)))
+end
+
+@testset "complex powers: decoration and NG flag" begin
+    z = complex(interval(2.0), interval(1.0))
+    ng(x) = x + 0
+    for p ∈ (interval(2), interval(-3), interval(0), interval(0.5), interval(0.5, 0.6), interval(0.5, 2.5), interval(0.25, 4.5), interval(1 + im))
+        @test isguaranteed(z ^ p)
+        @test decoration(z ^ p) == com
+        @test !isguaranteed(z ^ ng(p))
+        @test !isguaranteed(ng(z) ^ p)
+        @test !isguaranteed(complex(interval(2.0), ng(interval(0))) ^ p)
+        @test !isguaranteed(complex(ng(interval(0)), interval(2.0)) ^ p)
+        isreal(p) && @test !isguaranteed(z ^ complex(p, ng(interval(0))))
+        for d ∈ (dac, def, trv)
+            q = complex(IntervalArithmetic.setdecoration(real(p), d), imag(p))
+            @test decoration(z ^ q) == d
+            @test decoration(z ^ complex(real(p), IntervalArithmetic.setdecoration(imag(p), d))) == d
+            @test decoration(complex(IntervalArithmetic.setdecoration(real(z), d), imag(z)) ^ p) == d
+            @test decoration(complex(interval(2.0), interval(0, 0, d)) ^ p) == d
+            @test decoration(complex(interval(0, 0, d), interval(2.0)) ^ p) == d
+        end
+        @test isnai(z ^ complex(real(p), nai()))
+        @test isnai(complex(nai(), interval(0)) ^ p)
+        @test isempty_interval(complex(emptyinterval(), interval(1)) ^ p)
+        @test !isguaranteed(complex(emptyinterval(), ng(interval(1))) ^ p)
+    end
+    n = 2
+    @test isguaranteed(z ^ 2)
+    @test !isguaranteed(z ^ n)
+    @test !isguaranteed(z ^ 2.0)
+    @test !isguaranteed(z ^ 2.5)
+    @test !isguaranteed(z ^ (2//1))
+    @test !isguaranteed(z ^ true)
+    @test !isguaranteed(z ^ (2 + 0im))
+    @test isguaranteed(z ^ exact(2))
+    @test isguaranteed(z ^ exact(2.5))
+    @test isequal_interval(z ^ n, z ^ 2, z ^ true * z, complex(interval(3), interval(4)))
+
+    # non-thin imaginary part of the exponent containing zero
+    r = z ^ complex(interval(1), interval(-1, 1))
+    @test issubset_interval(z, r)
+    @test decoration(r) == com
+
+    # branch cut of the principal logarithm
+    @test decoration(complex(interval(-2, -1), interval(-1, 1)) ^ interval(0.5)) == def
+    @test decoration(complex(interval(-2, -1), interval(0, 1)) ^ interval(0.5)) == dac
+    @test decoration(complex(interval(-2, -1), interval(-1, 1)) ^ interval(2)) == com
+    @test decoration(complex(interval(-2, -1), interval(-1, 1)) ^ interval(1.5, 2.5)) == def
+end
+
 @testset "pow" begin
     @test isequal_interval(pow(bareinterval(2, 3), bareinterval(2)), bareinterval(4.0, 9.0))
     @test isequal_interval(pow(bareinterval(-1.0, 1.0), bareinterval(0.5)), bareinterval(0.0, 1.0))
@@ -155,6 +249,10 @@ end
     @test numtype(pow(bareinterval(2.0), bareinterval(1//2))) === Float64
     @test isequal_interval(pow(bareinterval(1//2, 1//1), bareinterval(2//1)), bareinterval(1//4, 1//1))
     @test numtype(pow(bareinterval(1//2, 1//1), bareinterval(2//1))) === Rational{Int}
+    # unsigned and `Bool` exponents
+    @test isequal_interval(interval(1.5)^UInt(3), interval(3.375))
+    @test isequal_interval(interval(1.5)^false, interval(1.0))
+    @test isequal_interval(pow(bareinterval(1.5), false), bareinterval(1.0))
 
     @test isequal_interval(pow(bareinterval(2.0), 3), bareinterval(8.0))
     @test isequal_interval(pow(bareinterval(4.0), 1//2), bareinterval(2.0))
@@ -341,6 +439,41 @@ end
     x = setprecision(() -> interval(BigFloat, -v, 0.5), BigFloat, 512)
     @test sup(pown(x, 2)) ≥ setprecision(() -> v^2, BigFloat, 512)
     @test inf(pown(x, -2)) ≤ setprecision(() -> inv(v^2), BigFloat, 512)
+
+    # exponents which are not representable in the bound type
+    @test isequal_interval(pown(interval(-1.0), Int64(2)^53 + 1), interval(-1.0))
+    @test isequal_interval(pown(interval(Float32, -1), 2^24 + 1), interval(Float32, -1))
+    @test isequal_interval(pown(interval(Float16, -1), 2^11 + 1), interval(Float16, -1))
+    @test isequal_interval(pown(interval(Float16, -1), 2^16 + 1), interval(Float16, -1))
+    @test isequal_interval(pown(interval(-1.0), Int128(2)^64 + 1), interval(-1.0))
+    @test isequal_interval(pown(interval(-1.0), typemax(UInt64)), interval(-1.0))
+    @test isequal_interval(pown(interval(-1.0), big(2)^1100 + 1), interval(-1.0))
+    @test isequal_interval(pown(interval(BigFloat, -1), big(2)^300 + 1), interval(BigFloat, -1))
+    @test isequal_interval(pown(interval(-2.0, -1.0), Int64(2)^53 + 1), interval(-Inf, -1.0))
+    @test isequal_interval(pown(interval(-2.0, -1.0), -Int64(2)^53 - 1), interval(-1.0, 0.0))
+    @test isequal_interval(pown(interval(-2.0, 1.0), Int64(2)^53 + 1), interval(-Inf, 1.0))
+    @test isequal_interval(pown(interval(Float16, -1.5, -1), 2^11 + 1), interval(Float16, -Inf, -1))
+    @test isequal_interval(pown(interval(Float16, 0.5), 2^16), interval(Float16, 0, nextfloat(zero(Float16))))
+    @test isequal_interval(pown(interval(Float16, 3), 2^16), interval(Float16, floatmax(Float16), Inf))
+    @test isequal_interval(pown(interval(2.0), typemin(Int64)), interval(0.0, nextfloat(0.0)))
+    @test isequal_interval(pown(interval(-1.0), typemin(Int64)), interval(1.0))
+    @test isequal_interval(pown(interval(-prevfloat(1.0)), typemax(Int64)), interval(-nextfloat(0.0), 0.0))
+    x = interval(nextfloat(1f0))
+    t = setprecision(() -> BigFloat(nextfloat(1f0))^(2^24 + 1), BigFloat, 256)
+    for r ∈ (pown(x, 2^24 + 1), pow(x, 2^24 + 1), pow(x, interval((2^24 + 1)//1)),
+             IntervalArithmetic._select_pown(IntervalArithmetic.PowerMode{:slow}(), x, 2^24 + 1))
+        @test inf(r) === Float32(t, RoundDown)
+        @test sup(r) === Float32(t, RoundUp)
+        @test decoration(r) == com
+    end
+    # the precision of the bounds is used, not the global precision
+    y = BigFloat(3; precision = 256)
+    setprecision(BigFloat, 4) do
+        r = pown(bareinterval(BigFloat, y, y), 17)
+        @test inf(r) == sup(r) == 129140163
+        r = pow(bareinterval(BigFloat, y, y), bareinterval(BigFloat, BigFloat(17; precision = 256)))
+        @test inf(r) == sup(r) == 129140163
+    end
 end
 
 @testset "rootn" begin
@@ -495,6 +628,30 @@ end
     @test isequal_interval(fastpown(complex(interval(0.0), interval(1.0, 2.0)), 2), complex(interval(-4.0, -1.0), interval(0.0)))
     @test isequal_interval(fastpown(complex(interval(0.0), interval(1.0, 2.0)), 3), complex(interval(0.0), interval(-8.0, -1.0)))
     @test isequal_interval(fastpown(complex(interval(1.0), interval(1.0)), 2), complex(interval(0.0), interval(2.0)))
+
+    for n ∈ -9:9, x ∈ (complex(interval(0), interval(2)), complex(interval(0), interval(-2)), complex(interval(2), interval(0)), complex(interval(-2), interval(0)), complex(interval(1), interval(-1)), complex(interval(big(0)), interval(big(2))))
+        z = complex(big(mid(real(x))), big(mid(imag(x))))
+        r = fastpown(x, n)
+        @test isthin(r, n ≥ 0 ? z^n : inv(z)^(-n))
+        @test isequal_interval(r, x ^ interval(n), fastpown(x, big(n)))
+        @test decoration(r) == com && isguaranteed(r)
+    end
+    x = complex(interval(0), interval(1, 2))
+    @test isequal_interval(fastpown(x, -1), complex(interval(0), interval(-1, -0.5)))
+    @test isequal_interval(fastpown(x, -2), x ^ -2, complex(interval(-1, -0.25), interval(0)))
+    @test isequal_interval(fastpown(x, -3), complex(interval(0), interval(0.125, 1)))
+    @test isequal_interval(fastpown(x, -4), complex(interval(0.0625, 1), interval(0)))
+    for n ∈ -5:5, d ∈ (com, dac, def, trv), t ∈ (true, false)
+        w = IntervalArithmetic._unsafe_interval(bareinterval(0.0), d, t)
+        for x ∈ (complex(w, interval(2)), complex(interval(2), w), complex(w, interval(-1, 1)), complex(interval(-1, 1), w), complex(IntervalArithmetic.setdecoration(interval(1), d), t ? interval(1) : interval(1) + 0))
+            r = fastpown(x, n)
+            @test decoration(r) ≤ d
+            @test decoration(r) == d || ((n < 0) & in_interval(0, x))
+            @test isguaranteed(r) == t
+        end
+    end
+    @test isnai(fastpown(complex(nai(), interval(0)), 2))
+    @test isnai(fastpown(complex(interval(0), nai()), 2))
 end
 
 @testset "_positive_power_by_squaring" begin
@@ -619,4 +776,156 @@ end
         @test in_interval(log(t), log(x))
         @test in_interval(cbrt(t), cbrt(x))
     end
+end
+
+@testset "pow with unbounded exponents" begin
+    for T ∈ (Float16, Float32, Float64, BigFloat, Rational{Int}), (lo, hi) ∈ ((-1//0, -1//1), (-1//0, 1//1), (-1//1, 1//0), (1//1, 1//0), (-1//0, 1//0))
+        for (a, b) ∈ ((0, 0), (0, 1//2), (0, 1), (0, 2), (0, 1//0), (1//4, 1//2), (1//2, 1), (1//2, 2), (1//2, 1//0), (1, 1), (1, 2), (1, 1//0), (2, 4), (2, 1//0), (-1, 2))
+            x = bareinterval(T, a, b)
+            r = pow(x, bareinterval(lo, hi))
+            a = max(a, 0)
+            # `x^y` is monotone in `x` and in `y`: the range is spanned by the corners, in the sense of limits
+            corners = b == 0 ? (hi > 0 ? [0.0] : Float64[]) : [Float64(a)^lo, Float64(a)^hi, Float64(b)^lo, Float64(b)^hi]
+            @test isempty(corners) ? isempty_interval(r) : isequal_interval(r, bareinterval(T, minimum(corners), maximum(corners)))
+            T <: AbstractFloat && @test isequal_interval(r, pow(x, bareinterval(T, lo, hi)))
+        end
+    end
+    @test in_interval(8, pow(interval(2.0, 3.0), interval(1//1, 1//0)))
+    @test pow(interval(2.0, 3.0), interval(1//1, 1//0)) === interval(2.0, Inf, dac)
+    @test pow(interval(1.0), interval(-1//0, 1//0)) === interval(1.0, 1.0, dac)
+    @test pow(interval(0.0, 2.0), interval(1//1, 1//0)) === interval(0.0, Inf, dac)
+    @test pow(interval(0.0, 2.0), interval(0//1, 1//0)) === interval(0.0, Inf, trv)
+    @test pow(interval(0.0), interval(-1//0, 1//0)) === interval(0.0, 0.0, trv)
+    @test isequal_interval(pow(bareinterval(2//1, 3//1), bareinterval(1//1, 1//0)), bareinterval(2//1, 1//0))
+    @test issubset_interval(bareinterval(1.2599210498948732, 1.7320508075688772), pow(bareinterval(2//1, 3//1), bareinterval(1//3, 1//2)))
+end
+
+@testset "rootn domain" begin
+    xs = (-Inf, -8.0, -1.0, 0.0, 1.0, 8.0, Inf)
+    for a ∈ xs, b ∈ xs, d ∈ (com, dac, def, trv), n ∈ (typemin(Int), -4, -3, -2, -1, 0, 1, 2, 3, 4, typemax(Int) - 1, Int8(-128))
+        (a ≤ b) & (a < Inf) & (b > -Inf) || continue
+        x = IntervalArithmetic.setdecoration(interval(a, b), min(d, decoration(interval(a, b))))
+        r = rootn(x, n)
+        indomain = (n != 0) & (isodd(n) | (a ≥ 0)) & ((n > 0) | !(a ≤ 0 ≤ b))
+        @test decoration(r) == (indomain ? min(decoration(x), isbounded(r) ? com : dac) : trv)
+        @test isempty_interval(r) == ((n == 0) | (iseven(n) & (b < 0)) | ((n < 0) & (a == b == 0)) | (iseven(n) & (n < 0) & (b == 0)))
+    end
+    @test rootn(interval(0, 1), -2) === interval(1.0, Inf, trv)
+    @test rootn(interval(-1, 1), -3) === interval(-Inf, Inf, trv)
+    @test rootn(interval(-8, 0), -3) === interval(-Inf, -0.5, trv)
+    @test rootn(interval(-2, 1), -1) === interval(-Inf, Inf, trv)
+    @test rootn(interval(1, 4), -2) === interval(0.5, 1.0, com)
+    @test rootn(interval(-8, -1), -3) === interval(-1.0, -0.5, com)
+end
+
+@testset "rootn and fastpown with typemin exponent" begin
+    @test isequal_interval(rootn(bareinterval(1.0, 4.0), typemin(Int8)), inv(rootn(bareinterval(1.0, 4.0), 128)))
+    @test rootn(interval(0.0, 4.0), typemin(Int)) === interval(1 - eps(), Inf, trv)
+    @test rootn(interval(1.0, 4.0), typemin(Int)) === interval(1 - eps(), 1.0, com)
+    @test fastpown(interval(2.0), typemin(Int8)) === inv(fastpown(interval(2.0), 128))
+    @test fastpown(complex(interval(2.0), interval(1.0)), typemin(Int8)) === inv(fastpown(complex(interval(2.0), interval(1.0)), 128))
+    @test fastpow(bareinterval(2.0), bareinterval(Float64(typemin(Int)))) === inv(fastpown(bareinterval(2.0), UInt(2)^63))
+end
+
+@testset "hypot with plain numbers and complex intervals" begin
+    @test sup(hypot(interval(3.0), 1e-10)) > 3
+    @test !isguaranteed(hypot(interval(3.0), 1e-10))
+    @test !isguaranteed(hypot(1e-10, interval(3.0)))
+    @test hypot(interval(3.0), exact(4)) === interval(5.0)
+    @test sup(hypot(complex(interval(3.0), interval(4.0)), complex(interval(1e-10), interval(0.0)))) > 5
+    @test !isguaranteed(hypot(interval(3.0), 4im))
+    @test isequal_interval(hypot(interval(0.0, 1.0), interval(0.0, 1.0), interval(0.0, 1.0)), sqrt(interval(0.0, 3.0)))
+    @test sup(hypot(interval(3.0), interval(4.0), 1e-10)) > 5
+    @test decoration(hypot(interval(3.0), interval(4.0), interval(12.0, 12.0, trv))) == trv
+end
+
+@testset "complex zero to a negative power" begin
+    z0 = complex(interval(0.0), interval(0.0))
+    @test decoration(imag(z0^-2)) == trv
+    @test decoration(imag(fastpown(z0, -1))) == trv
+    @test decoration(imag(complex(interval(-1.0, 1.0), interval(0.0))^-2)) == trv
+    @test decoration(imag(complex(interval(2.0), interval(0.0))^-1)) == com
+end
+
+@testset "pow and fastpow with rational bounds are type-stable" begin
+    for f ∈ (pow, fastpow)
+        @test Base.return_types(f, (BareInterval{Rational{Int}}, BareInterval{Rational{Int}})) == [BareInterval{Rational{Int}}]
+        r = f(bareinterval(2//1, 3//1), bareinterval(1//3))
+        @test r isa BareInterval{Rational{Int}}
+        @test in_interval(cbrt(big(2)), r) & in_interval(cbrt(big(3)), r)
+    end
+end
+
+@testset "hypot with three or more mixed arguments" begin
+    @test isequal_interval(hypot(0.0, 0.0, interval(0.0, 1.0)), interval(0.0, 1.0))
+    @test !isguaranteed(hypot(0.0, 0.0, interval(0.0, 1.0)))
+end
+
+@testset "complex powers with a thin integer exponent" begin
+    z0 = complex(interval(0.0), interval(0.0))
+    IntervalArithmetic.configure_rounding(:ulp)
+    try
+        @test isthinzero(z0 ^ interval(2.0))
+        @test isthinone(z0 ^ interval(0.0))
+        @test isthinzero(interval(0.0) ^ complex(interval(2.0), interval(0.0)))
+    finally
+        IntervalArithmetic.configure_rounding(:correct)
+    end
+    # the exponent is not rounded to the bound type
+    @test isbounded(complex(interval(1.0f0), interval(0.0f0)) ^ (2^53 + 1))
+    # rational bounds are kept
+    z = complex(interval(101//200), interval(471//500, 1//1))
+    @test z ^ (-7//2) isa Complex{Interval{Rational{Int}}}
+    @test in_interval((101/200 + 471im/500)^(-3.5), complex(interval(Float64, real(z ^ (-7//2))), interval(Float64, imag(z ^ (-7//2)))))
+    @test emptyinterval(z) ^ (1//2) isa Complex{Interval{Rational{Int}}}
+    # a box with an empty component is empty
+    @test isempty_interval(real(complex(interval(-0.75, 1.5), emptyinterval()) ^ 2))
+    @test isempty_interval(real(fastpown(z0, -1)))
+end
+
+@testset "thin integer exponents beyond the range of Int" begin
+    @test isequal_interval(interval(-1.0) ^ interval(2.0^63), interval(1.0))
+    @test isequal_interval(interval(-1.0) ^ interval(-2.0^63), interval(1.0))
+    @test in_interval(0, interval(0.5) ^ interval(1e300))
+    @test isequal_interval(bareinterval(-1.0) ^ bareinterval(big(2.0)^100 + 1), bareinterval(-1.0))
+    @test in_interval(0, real(complex(interval(0.5), interval(0.0)) ^ interval(1e300)))
+end
+
+@testset "plain exponents: promoted with the base, integer values kept exact" begin
+    @test isequal_interval(interval(-1.0) ^ exact((2^53 + 1)//1), interval(-1.0))
+    @test isequal_interval(interval(-1.0) ^ exact(2^53 + 1), interval(-1.0))
+    @test isguaranteed(interval(-1.0) ^ exact(2^53 + 1))
+    @test isequal_interval(setprecision(() -> interval(BigFloat, -1) ^ (2.0^40 + 1), BigFloat, 30), interval(BigFloat, -1))
+    @test isequal_interval(real(complex(interval(-1.0), interval(0.0)) ^ exact(2^53 + 1)), interval(-1.0))
+    @test isequal_interval(interval(-1.0) ^ (2^53 + 1 + 0im), complex(interval(-1.0), interval(0.0)))
+    @test !isguaranteed(interval(-1.0) ^ (2^53 + 1 + 0im))
+    @test in_interval((2.0 + 0im)^(1 + im), interval(2.0) ^ (1 + im))
+    # a thick exponent spanning more than 64 integers is one enclosure
+    z = complex(interval(-2, -1), interval(-1, 1))
+    @test in_interval((-1.5 + 0.5im)^70.3, z ^ interval(0, 100))
+    @test (@elapsed z ^ interval(0, 1e9)) < 10
+    # above n=64, `fastpown` is `pown`
+    @test isequal_interval(fastpown(interval(1.0000000000000002), 2^53 + 1), pown(interval(1.0000000000000002), 2^53 + 1))
+    @test interval(Float32, 2) ^ 2.0 isa Interval{Float64}
+    @test interval(Float32, 2) ^ 3 isa Interval{Float32}
+    @test interval(Float16, 2) ^ π isa Interval{Float16}
+    @test !isguaranteed(interval(2.0) ^ 3.0) && isguaranteed(interval(2.0) ^ exact(0.5))
+    # the result type does not depend on the value of the exponent
+    @test interval(Float32, 2) ^ interval(3.0) isa Interval{Float64}
+    @test complex(interval(Float32, 1), interval(Float32, 2)) ^ complex(interval(2.0), interval(0.0)) isa Complex{Interval{Float64}}
+    @test Base.return_types(^, (Interval{Float64}, Float64)) == [Interval{Float64}]
+    @test Base.return_types(^, (Complex{Interval{Float32}}, Complex{Interval{Float64}})) == [Complex{Interval{Float64}}]
+    @test in_interval(0, inv(pow(interval(2.0), interval(1e300))))
+end
+
+@testset "complex power with a huge real exponent" begin
+    z = complex(interval(3.0), interval(2.0))
+    @test in_interval((3.0 + 2.0im)^0.5, z ^ interval(-1e20, 1.0))
+    @test !isempty_interval(z ^ interval(1e20))
+end
+
+@testset "rational powers with a typemin exponent" begin
+    @test_throws OverflowError pown(bareinterval(1//2), typemin(Int))
+    @test_throws OverflowError exact(1//2) ^ exact(typemin(Int))
+    @test isequal_interval(pown(interval(-1//1), typemin(Int)), interval(1//1))
 end

@@ -204,9 +204,15 @@ Base.:\(x::BareInterval, y::BareInterval) = /(y, x)
     muladd(x::Interval, y::Interval z::Interval)
 
 Implement the combined multiply-add; this is semantically equivalent to `x * y + z`.
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
 Base.muladd(x::BareInterval{T}, y::BareInterval{T}, z::BareInterval{T}) where {T<:NumTypes} = x * y + z # not in the IEEE Standard 1788-2015
 Base.muladd(x::BareInterval, y::BareInterval, z::BareInterval) = muladd(promote(x, y, z)...)
+
+# Base's `muladd(::Number, ::Number, ::Number)` returns `z` when `x` or `y` is `false`
+Base.muladd(x::Bool, y::Interval, z::Real) = muladd(promote(x, y, z)...)
+Base.muladd(x::Interval, y::Bool, z::Real) = muladd(promote(x, y, z)...)
 
 function Base.muladd(x::Interval, y::Interval, z::Interval)
     r = muladd(bareinterval(x), bareinterval(y), bareinterval(z))
@@ -237,15 +243,15 @@ end
 
 Implement the `sqrt` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.sqrt(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.sqrt(x::BareInterval{T}) where {T<:FloatNumType}
     sup(x) < 0 && return emptyinterval(BareInterval{T})
     lo = _cut_negative_domain(x)
     return @round(T, sqrt(lo), sqrt(sup(x)))
 end
-_cut_negative_domain(x::BareInterval{T}) where {T<:AbstractFloat} = ifelse(inf(x) < 0, zero(T), inf(x))
+_cut_negative_domain(x::BareInterval{T}) where {T<:FloatNumType} = ifelse(inf(x) < 0, zero(T), inf(x))
 _cut_negative_domain(x::BareInterval{T}) where {T<:BigFloat} = inf(x) < 0 ? zero(T) : inf(x)
 
-Base.sqrt(x::BareInterval{<:Rational}) = sqrt(float(x))
+Base.sqrt(x::BareInterval{<:RatNumType}) = sqrt(float(x))
 
 function Base.sqrt(x::Interval{T}) where {T<:NumTypes}
     domain = _unsafe_bareinterval(T, zero(T), typemax(T))

@@ -51,20 +51,70 @@ _crosses(q, n, t) = n > mod(t - q - 1, 4)
 
 # not in the IEEE Standard 1788-2015
 
+"""
+    rad2deg(::BareInterval)
+    rad2deg(::Interval)
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
+"""
 Base.rad2deg(x::BareInterval{T}) where {T<:NumTypes} = (x * bareinterval(T, 180)) / bareinterval(T, π)
 Base.rad2deg(x::Interval{T}) where {T<:NumTypes} = (x * interval(T, 180)) / interval(T, π)
 
+"""
+    deg2rad(::BareInterval)
+    deg2rad(::Interval)
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
+"""
 Base.deg2rad(x::BareInterval{T}) where {T<:NumTypes} = (x / bareinterval(T, 180)) * bareinterval(T, π)
 Base.deg2rad(x::Interval{T}) where {T<:NumTypes} = (x / interval(T, 180)) * interval(T, π)
 
+"""
+    sincospi(::BareInterval)
+    sincospi(::Interval)
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
+"""
 Base.sincospi(x::BareInterval) = (sinpi(x), cospi(x))
 Base.sincospi(x::Interval) = (sinpi(x), cospi(x))
+Base.sincospi(x::Complex{<:Interval}) = (sinpi(x), cospi(x))
 
+"""
+    tanpi(::BareInterval)
+    tanpi(::Interval)
+
+Implement the `tanPi` function of the IEEE Standard 1788-2015 (Table 10.5).
+"""
+Base.tanpi(x::BareInterval) = sinpi(x) / cospi(x)
+Base.tanpi(x::Interval) = sinpi(x) / cospi(x)
+
+"""
+    sind(::BareInterval)
+    sind(::Interval)
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
+"""
 Base.sind(x::BareInterval{T}) where {T<:NumTypes} = sinpi(x / bareinterval(T, 180))
 Base.sind(x::Interval{T}) where {T<:NumTypes} = sinpi(x / interval(T, 180))
 
+"""
+    cosd(::BareInterval)
+    cosd(::Interval)
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
+"""
 Base.cosd(x::BareInterval{T}) where {T<:NumTypes} = cospi(x / bareinterval(T, 180))
 Base.cosd(x::Interval{T}) where {T<:NumTypes} = cospi(x / interval(T, 180))
+
+# Base's `cotd` is `inv(tand(x))`, empty where `tand` is undefined
+"""
+    cotd(::BareInterval)
+    cotd(::Interval)
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
+"""
+Base.cotd(x::BareInterval) = cosd(x) / sind(x)
+Base.cotd(x::Interval) = cosd(x) / sind(x)
 
 #
 
@@ -74,7 +124,7 @@ Base.cosd(x::Interval{T}) where {T<:NumTypes} = cospi(x / interval(T, 180))
 
 Implement the `sin` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.sin(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.sin(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     lo, hi = bounds(x)
     isthin(x) && return @round(T, sin(lo), sin(lo))
@@ -88,7 +138,7 @@ function Base.sin(x::BareInterval{T}) where {T<:AbstractFloat}
     return @round(T, sin(hi), sin(lo))
 end
 
-Base.sin(x::BareInterval{<:Rational}) = sin(float(x))
+Base.sin(x::BareInterval{<:RatNumType}) = sin(float(x))
 
 function Base.sin(x::Interval)
     @inline r = sin(bareinterval(x))
@@ -98,12 +148,12 @@ end
 
 Base.sin(x::Complex{Interval{T}}) where {T<:NumTypes} = complex(sin(real(x)) * cosh(imag(x)), cos(real(x)) * sinh(imag(x)))
 
-# not in the IEEE Standard 1788-2015
+# recommended by the IEEE Standard 1788-2015 (Table 10.5)
 
 if Int == Int32 && VERSION < v"1.10"
-    Base.sinpi(x::BareInterval{T}) where {T<:AbstractFloat} = sin(x * bareinterval(T, π))
+    Base.sinpi(x::BareInterval{T}) where {T<:FloatNumType} = sin(x * bareinterval(T, π))
 else
-    function Base.sinpi(x::BareInterval{T}) where {T<:AbstractFloat}
+    function Base.sinpi(x::BareInterval{T}) where {T<:FloatNumType}
         isempty_interval(x) && return x
         lo, hi = bounds(x)
         isthin(x) && return @round(T, sinpi(lo), sinpi(lo))
@@ -118,7 +168,13 @@ else
     end
 end
 
-Base.sinpi(x::BareInterval{<:Rational}) = sinpi(float(x))
+"""
+    sinpi(::BareInterval)
+    sinpi(::Interval)
+
+Implement the `sinPi` function of the IEEE Standard 1788-2015 (Table 10.5).
+"""
+Base.sinpi(x::BareInterval{<:RatNumType}) = sinpi(float(x))
 
 function Base.sinpi(x::Interval)
     r = sinpi(bareinterval(x))
@@ -135,7 +191,7 @@ Base.sinpi(x::Complex{Interval{T}}) where {T<:NumTypes} =
 
 Implement the `cos` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.cos(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.cos(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     lo, hi = bounds(x)
     isthin(x) && return @round(T, cos(lo), cos(lo))
@@ -149,7 +205,7 @@ function Base.cos(x::BareInterval{T}) where {T<:AbstractFloat}
     return @round(T, cos(hi), cos(lo))
 end
 
-Base.cos(x::BareInterval{<:Rational}) = cos(float(x))
+Base.cos(x::BareInterval{<:RatNumType}) = cos(float(x))
 
 function Base.cos(x::Interval)
     @inline r = cos(bareinterval(x))
@@ -159,12 +215,12 @@ end
 
 Base.cos(x::Complex{Interval{T}}) where {T<:NumTypes} = complex(cos(real(x)) * cosh(imag(x)), -sin(real(x)) * sinh(imag(x)))
 
-# not in the IEEE Standard 1788-2015
+# recommended by the IEEE Standard 1788-2015 (Table 10.5)
 
 if Int == Int32 && VERSION < v"1.10"
-    Base.cospi(x::BareInterval{T}) where {T<:AbstractFloat} = cos(x * bareinterval(T, π))
+    Base.cospi(x::BareInterval{T}) where {T<:FloatNumType} = cos(x * bareinterval(T, π))
 else
-    function Base.cospi(x::BareInterval{T}) where {T<:AbstractFloat}
+    function Base.cospi(x::BareInterval{T}) where {T<:FloatNumType}
         isempty_interval(x) && return x
         lo, hi = bounds(x)
         isthin(x) & !isinteger(lo) & isinteger(_fexact(ldexp, lo, 1)) && return zero(BareInterval{T}) # by-pass rounding to improve accuracy for 32 bit systems
@@ -180,7 +236,13 @@ else
     end
 end
 
-Base.cospi(x::BareInterval{<:Rational}) = cospi(float(x))
+"""
+    cospi(::BareInterval)
+    cospi(::Interval)
+
+Implement the `cosPi` function of the IEEE Standard 1788-2015 (Table 10.5).
+"""
+Base.cospi(x::BareInterval{<:RatNumType}) = cospi(float(x))
 
 function Base.cospi(x::Interval)
     r = cospi(bareinterval(x))
@@ -197,7 +259,7 @@ Base.cospi(x::Complex{Interval{T}}) where {T<:NumTypes} =
 
 Implement the `tan` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.tan(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.tan(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     lo, hi = bounds(x)
     isthin(x) && return @round(T, tan(lo), tan(lo))
@@ -207,7 +269,7 @@ function Base.tan(x::BareInterval{T}) where {T<:AbstractFloat}
     return @round(T, tan(lo), tan(hi))
 end
 
-Base.tan(x::BareInterval{<:Rational}) = tan(float(x))
+Base.tan(x::BareInterval{<:RatNumType}) = tan(float(x))
 
 function Base.tan(x::Interval)
     @inline r = tan(bareinterval(x))
@@ -222,9 +284,9 @@ Base.tan(x::Complex{<:Interval}) = sin(x) / cos(x)
     cot(::BareInterval)
     cot(::Interval)
 
-This function is not part of the IEEE Standard 1788-2015.
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
-function Base.cot(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.cot(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     isthinzero(x) && return emptyinterval(BareInterval{T})
     lo, hi = bounds(x)
@@ -236,7 +298,7 @@ function Base.cot(x::BareInterval{T}) where {T<:AbstractFloat}
     return @round(T, cot(hi), cot(lo))
 end
 
-Base.cot(x::BareInterval{<:Rational}) = cot(float(x))
+Base.cot(x::BareInterval{<:RatNumType}) = cot(float(x))
 
 function Base.cot(x::Interval)
     bx = bareinterval(x)
@@ -250,9 +312,9 @@ end
     sec(::BareInterval)
     sec(::Interval)
 
-This function is not part of the IEEE Standard 1788-2015.
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
-function Base.sec(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.sec(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     lo, hi = bounds(x)
     isthin(x) && return @round(T, sec(lo), sec(lo))
@@ -265,7 +327,7 @@ function Base.sec(x::BareInterval{T}) where {T<:AbstractFloat}
     return @round(T, sec(hi), sec(lo))
 end
 
-Base.sec(x::BareInterval{<:Rational}) = sec(float(x))
+Base.sec(x::BareInterval{<:RatNumType}) = sec(float(x))
 
 function Base.sec(x::Interval)
     r = sec(bareinterval(x))
@@ -278,9 +340,9 @@ end
     csc(::BareInterval)
     csc(::Interval)
 
-This function is not part of the IEEE Standard 1788-2015.
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
-function Base.csc(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.csc(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     isthinzero(x) && return emptyinterval(BareInterval{T})
     lo, hi = bounds(x)
@@ -295,7 +357,7 @@ function Base.csc(x::BareInterval{T}) where {T<:AbstractFloat}
     return @round(T, csc(lo), csc(hi))
 end
 
-Base.csc(x::BareInterval{<:Rational}) = csc(float(x))
+Base.csc(x::BareInterval{<:RatNumType}) = csc(float(x))
 
 function Base.csc(x::Interval)
     bx = bareinterval(x)
@@ -311,14 +373,14 @@ end
 
 Implement the `asin` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.asin(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.asin(x::BareInterval{T}) where {T<:FloatNumType}
     domain = _unsafe_bareinterval(T, -one(T), one(T))
     x = intersect_interval(x, domain)
     isempty_interval(x) && return x
     return @round(T, asin(inf(x)), asin(sup(x)))
 end
 
-Base.asin(x::BareInterval{<:Rational}) = asin(float(x))
+Base.asin(x::BareInterval{<:RatNumType}) = asin(float(x))
 
 function Base.asin(x::Interval{T}) where {T<:NumTypes}
     domain = _unsafe_bareinterval(T, -one(T), one(T))
@@ -329,8 +391,43 @@ function Base.asin(x::Interval{T}) where {T<:NumTypes}
     return _unsafe_interval(r, d, isguaranteed(x))
 end
 
-Base.asin(x::Complex{Interval{T}}) where {T<:NumTypes} =
-    -interval(T, im)*log(interval(T, im)*x + sqrt(interval(T, 1) - x^2))
+# On the real axis, an imaginary part `[0, 0]` is read as +0, as in Base: on a cut beyond ±1
+# the value is the limit from above. Formulas cannot do this, since `-[0, 0]` is `[0, 0]`, so
+# the values on the real axis are computed by `axis`, which returns the real and imaginary
+# parts and a cap on the decoration
+function _real_axis_cut(formula, axis, x::Complex{<:Interval})
+    a, b = reim(x)
+    (isnai(x) | isempty_interval(x) || !in_interval(0, b)) && return formula(x)
+    u = float(bareinterval(a))
+    r, i, d = axis(u)
+    t = isguaranteed(a) & isguaranteed(b)
+    d = ifelse(isempty_interval(r), trv, min(decoration(a), decoration(b), d))
+    isthinzero(b) && return complex(_unsafe_interval(r, d, t), _unsafe_interval(i, d, t))
+    w = formula(x)
+    # a box reaching a cut from below is discontinuous there
+    S = numtype(u)
+    beyond = !isempty_interval(intersect_interval(u, _unsafe_bareinterval(S, typemin(S), -one(S)))) |
+        !isempty_interval(intersect_interval(u, _unsafe_bareinterval(S, one(S), typemax(S))))
+    c = ifelse((inf(b) < 0) & beyond, def, com)
+    return complex(_unsafe_interval(hull(bareinterval(real(w)), r), min(decoration(real(w)), c), t),
+        _unsafe_interval(hull(bareinterval(imag(w)), i), min(decoration(imag(w)), c), t))
+end
+
+# beyond ±1: `±π/2 + im * acosh(|t|)`
+function _asin_real_axis(u::BareInterval{T}) where {T<:NumTypes}
+    r = asin(u)
+    i = ifelse(isempty_interval(r), r, zero(BareInterval{T}))
+    p = intersect_interval(u, _unsafe_bareinterval(T, one(T), typemax(T)))
+    isempty_interval(p) || (r = hull(r, _half_pi(T)); i = hull(i, acosh(p)))
+    n = intersect_interval(u, _unsafe_bareinterval(T, typemin(T), -one(T)))
+    isempty_interval(n) || (r = hull(r, -_half_pi(T)); i = hull(i, acosh(-n)))
+    return r, i, com
+end
+
+Base.asin(x::Complex{Interval{T}}) where {T<:NumTypes} = _real_axis_cut(_asin_real_axis, x) do x
+    i = complex(zero(Interval{T}), one(Interval{T}))
+    -i*log(i*x + sqrt(one(Interval{T}) - x^2))
+end
 
 """
     acos(::BareInterval)
@@ -338,14 +435,14 @@ Base.asin(x::Complex{Interval{T}}) where {T<:NumTypes} =
 
 Implement the `acos` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.acos(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.acos(x::BareInterval{T}) where {T<:FloatNumType}
     domain = _unsafe_bareinterval(T, -one(T), one(T))
     x = intersect_interval(x, domain)
     isempty_interval(x) && return x
     return @round(T, acos(sup(x)), acos(inf(x)))
 end
 
-Base.acos(x::BareInterval{<:Rational}) = acos(float(x))
+Base.acos(x::BareInterval{<:RatNumType}) = acos(float(x))
 
 function Base.acos(x::Interval{T}) where {T<:NumTypes}
     domain = _unsafe_bareinterval(T, -one(T), one(T))
@@ -356,8 +453,16 @@ function Base.acos(x::Interval{T}) where {T<:NumTypes}
     return _unsafe_interval(r, d, isguaranteed(x))
 end
 
-Base.acos(x::Complex{Interval{T}}) where {T<:NumTypes} =
-    -interval(T, im)*log(x + interval(T, im)*sqrt(interval(T, 1) - x^2))
+# acos(t) = π/2 - asin(t)
+function _acos_real_axis(u::BareInterval{T}) where {T<:NumTypes}
+    r, i, d = _asin_real_axis(u)
+    return _half_pi(T) - r, -i, d
+end
+
+Base.acos(x::Complex{Interval{T}}) where {T<:NumTypes} = _real_axis_cut(_acos_real_axis, x) do x
+    i = complex(zero(Interval{T}), one(Interval{T}))
+    -i*log(x + i*sqrt(one(Interval{T}) - x^2))
+end
 
 """
     atan(::BareInterval)
@@ -365,12 +470,12 @@ Base.acos(x::Complex{Interval{T}}) where {T<:NumTypes} =
 
 Implement the `atan` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.atan(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.atan(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     return @round(T, atan(inf(x)), atan(sup(x)))
 end
 
-Base.atan(x::BareInterval{<:Rational}) = atan(float(x))
+Base.atan(x::BareInterval{<:RatNumType}) = atan(float(x))
 
 function Base.atan(x::Interval)
     r = atan(bareinterval(x))
@@ -378,19 +483,21 @@ function Base.atan(x::Interval)
     return _unsafe_interval(r, d, isguaranteed(x))
 end
 
-Base.atan(x::Complex{Interval{T}}) where {T<:NumTypes} =
-    -interval(T, im)/interval(T, 2)*log((interval(T, im) - x)/(interval(T, im) + x))
+function Base.atan(x::Complex{Interval{T}}) where {T<:NumTypes}
+    i = complex(zero(Interval{T}), one(Interval{T}))
+    return -i/interval(T, 2)*log((i - x)/(i + x))
+end
 
 """
     acot(::BareInterval)
     acot(::Interval)
 
-This function is not part of the IEEE Standard 1788-2015. It uses the convention
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard. It uses the convention
 `acot(0) = π/2` and the jump at 0 is decorated like the branch cut of the
 two-argument `atan` described as `atan2` in the IEEE Standard 1788-2015
 (Table 9.1).
 """
-function Base.acot(x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.acot(x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(x) && return x
     lo, hi = bounds(x)
     if lo < 0 && hi ≥ 0
@@ -404,7 +511,7 @@ function Base.acot(x::BareInterval{T}) where {T<:AbstractFloat}
     end
 end
 
-Base.acot(x::BareInterval{<:Rational}) = acot(float(x))
+Base.acot(x::BareInterval{<:RatNumType}) = acot(float(x))
 
 function Base.acot(x::Interval)
     bx = bareinterval(x)
@@ -414,13 +521,29 @@ function Base.acot(x::Interval)
     return _unsafe_interval(r, d, isguaranteed(x))
 end
 
+# `acot(0) = π/2`, as for real intervals
+function Base.acot(x::Complex{<:Interval})
+    r = atan(inv(x))
+    in_interval(0, x) || return r
+    a, b = reim(x)
+    t = isguaranteed(a) & isguaranteed(b)
+    d = ifelse(isthinzero(x), min(decoration(a), decoration(b), dac), trv)
+    S = numtype(r)
+    return complex(_unsafe_interval(hull(bareinterval(real(r)), _half_pi(S)), d, t),
+        _unsafe_interval(hull(bareinterval(imag(r)), zero(BareInterval{S})), d, t))
+end
+
+# Base computes these from the inverse, where a `+0` imaginary part becomes `-0`
+Base.asec(x::Complex{<:Interval}) = conj(acos(conj(inv(x))))
+Base.acsc(x::Complex{<:Interval}) = conj(asin(conj(inv(x))))
+
 """
     atan(::BareInterval, ::BareInterval)
     atan(::Interval, ::Interval)
 
 Implement the `atan2` function of the IEEE Standard 1788-2015 (Table 9.1).
 """
-function Base.atan(y::BareInterval{T}, x::BareInterval{T}) where {T<:AbstractFloat}
+function Base.atan(y::BareInterval{T}, x::BareInterval{T}) where {T<:FloatNumType}
     isempty_interval(y) && return y
     isempty_interval(x) && return x
 
@@ -467,9 +590,13 @@ function Base.atan(y::BareInterval{T}, x::BareInterval{T}) where {T<:AbstractFlo
     end
 end
 
-Base.atan(y::BareInterval{T}, x::BareInterval{T}) where {T<:Rational} = atan(float(y), float(x))
+Base.atan(y::BareInterval{T}, x::BareInterval{T}) where {T<:RatNumType} = atan(float(y), float(x))
 
 Base.atan(y::BareInterval, x::BareInterval) = atan(promote(y, x)...)
+
+# Base's `atan(::Real, ::Real)` calls `float`, which drops the exact label of an `ExactReal`
+Base.atan(y::Interval, x::ExactReal) = atan(promote(y, x)...)
+Base.atan(y::ExactReal, x::Interval) = atan(promote(y, x)...)
 
 function Base.atan(y::Interval, x::Interval)
     by = bareinterval(y)

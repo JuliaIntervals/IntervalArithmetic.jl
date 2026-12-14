@@ -4,6 +4,8 @@ using ForwardDiff
 using ForwardDiff: Dual, Partials, Tag, value, partials, npartials
 
 @testset "Dual and ExactReal" begin
+    @test_throws MethodError exact(Dual(0.1 * interval(1), 1.0))
+    @test_throws MethodError exact(Dual(1.0, 1.0))
     @test ForwardDiff.can_dual(ExactReal)
     d = Dual{Nothing}(exact(2.0))
     @test value(d) === exact(2.0)

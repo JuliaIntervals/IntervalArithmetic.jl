@@ -328,6 +328,10 @@ end
     r = sqrt(complex(interval(-1.0), interval(0.0)))
     @test in_interval(0, real(r))
     @test in_interval(1, imag(r))
+    r = sqrt(complex(interval(0.0), interval(0.0)))
+    @test isthinzero(r)
+    @test decoration(r) == com
+    @test in_interval(0, sqrt(complex(interval(0.0, 1.0), interval(-1.0, 0.0))))
 
     ra = interval(Rational{Int64}, 1//2, 3//4)
     rb = interval(Rational{Int64}, 3//7, 9//12)
@@ -440,4 +444,24 @@ end
 
     @test isequal_interval(pi1, pi2)
     @test isequal_interval(pi2, pi3)
+end
+
+@testset "Division of unbounded intervals with Rational bounds" begin
+    for T ∈ (Rational{Int8}, Rational{Int64}, Rational{BigInt}), (a, b) ∈ ((-1//0, 1//1), (-1//0, -1//1), (-1//1, 1//0), (1//1, 1//0), (-1//0, 1//0)),
+            (c, d) ∈ ((-2//1, -1//1), (-1//0, -1//1), (1//1, 2//1), (1//1, 1//0), (-2//1, 0//1), (0//1, 2//1), (-1//1, 1//1))
+        x, y = interval(T, a, b), interval(T, c, d)
+        z = x / y
+        @test isequal_interval(interval(Float64, z), interval(Float64, x) / interval(Float64, y))
+        @test (decoration(z) == decoration(interval(Float64, x) / interval(Float64, y))) & isguaranteed(z)
+        @test isequal_interval(bareinterval(z), bareinterval(x) / bareinterval(y))
+    end
+    @test isequal_interval(interval(-1//0, 1//1) / interval(-2//1, -1//1), interval(-1//1, 1//0))
+    @test isequal_interval(interval(1//1, 1//0) / interval(-2//1, -1//1), interval(-1//0, -1//2))
+    @test isequal_interval(interval(1//1, 1//0) / exact(-2//1), interval(-1//0, -1//2))
+    @test isequal_interval(interval(-1//0, 1//1) / exact(-2//1), interval(-1//2, 1//0))
+end
+
+@testset "muladd with a plain false" begin
+    @test isempty_interval(muladd(false, emptyinterval(), interval(1, 2))) & isnai(muladd(false, nai(), interval(1, 2)))
+    @test !isguaranteed(muladd(false, interval(1, 2), interval(1, 2))) & !isguaranteed(muladd(interval(1, 2), 2, interval(1)))
 end

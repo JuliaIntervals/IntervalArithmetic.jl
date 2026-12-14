@@ -1,5 +1,6 @@
 # Construction and composability with numbers
 include("construction.jl")
+include("base_workarounds.jl")
     export BareInterval, bareinterval, decoration, Decoration, ill, trv, def, dac, com,
         Interval, interval, isguaranteed, @interval, @I_str
 include("parsing.jl")

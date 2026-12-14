@@ -68,6 +68,10 @@ end
     @test is_valid_interval(1//0, 1//0) == false
     @test is_valid_interval(-1//0, -1//0) == false
     @test is_valid_interval(typemin(Rational{Int64}), typemax(Rational{Int64})) == true
+    # `typemin` of an unsigned or `Bool` rational is zero, not `-∞`
+    @test is_valid_interval(UInt8(0)//UInt8(1), UInt8(0)//UInt8(1)) == true
+    @test is_valid_interval(false//true, false//true) == true
+    @test is_valid_interval(true//false, true//false) == false
     @test is_valid_interval(typemax(Rational{Int64}), typemax(Rational{Int64})) == false
     @test is_valid_interval(typemin(Rational{Int64}), typemin(Rational{Int64})) == false
 

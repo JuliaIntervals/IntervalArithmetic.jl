@@ -52,6 +52,12 @@ end
         @test _fround(-, ir, 1//2, 1//3, r) === 1//6
         @test _fround(*, ir, 2//3, 3//4, r) === 1//2
         @test _fround(/, ir, 1//2, 1//4, r) === 2//1
+        # infinite dividend and negative divisor: Base returns the opposite infinity
+        @test _fround(/, ir, -1//0, -1//2, r) === 1//0
+        @test _fround(/, ir, 1//0, -1//2, r) === -1//0
+        @test _fround(/, ir, 1//0, 1//2, r) === 1//0
+        @test _fround(/, ir, -1//0, 1//2, r) === -1//0
+        @test _fround(/, ir, 1//2, -1//0, r) === 0//1
         @test _fround(inv, ir, 3//7, r) === 7//3
         @test _fround(^, ir, 1//2, 3, r) === 1//8
     end
@@ -104,6 +110,14 @@ end
             T(nextfloat(sqrt(Float64(T(2)))), RoundUp)
     end
     @test _fround(sqrt, IntervalRounding{:ulp}(), 2.0, RoundDown) === prevfloat(sqrt(2.0))
+    for f ∈ (sin, exp, tanh, sinpi)
+        lo, hi = _fround(f, IntervalRounding{:ulp}(), Float16(0.3), RoundDown), _fround(f, IntervalRounding{:ulp}(), Float16(0.3), RoundUp)
+        @test lo isa Float16 && lo < f(big(Float16(0.3))) < hi
+    end
+    for f ∈ (^, atan)
+        lo, hi = _fround(f, IntervalRounding{:ulp}(), Float16(0.3), Float16(1.5), RoundDown), _fround(f, IntervalRounding{:ulp}(), Float16(0.3), Float16(1.5), RoundUp)
+        @test lo isa Float16 && lo < f(big(Float16(0.3)), big(Float16(1.5))) < hi
+    end
 end
 
 @testset "none mode" begin
@@ -272,4 +286,69 @@ try
     end
 finally
     IntervalArithmetic.configure(rounding = :correct)
+end
+
+@testset "integer exponents" begin
+    # the exponent is not representable in the type of the base
+    for ir ∈ (IntervalRounding{:correct}(), IntervalRounding{:ulp}(), IntervalRounding{:none}()), r ∈ (RoundDown, RoundUp)
+        for (x, n) ∈ ((-1.0, Int64(2)^53 + 1), (-1f0, 2^24 + 1), (Float16(-1), 2^11 + 1), (Float16(-1), 2^16 + 1),
+                      (-1.0, Int128(2)^64 + 1), (-1.0, typemax(UInt64)), (-1.0, big(2)^1100 + 1), (big(-1.0), big(2)^300 + 1))
+            @test _fround(^, ir, x, n, r) == -1
+        end
+        for (x, n) ∈ ((-1.0, typemin(Int64)), (-1.0, typemin(Int8)), (-1f0, typemin(Int32)), (Float16(-1), typemin(Int64)), (big(-1.0), typemin(Int64)))
+            # `typemin(Int64)` is representable: `:ulp` uses CoreMath, which ships no library for 32-bit systems
+            (ir isa IntervalRounding{:ulp} && x isa Union{Float32,Float64} && !isdefined(CoreMath, :libcoremath)) && continue
+            @test 1 - eps(x) ≤ _fround(^, ir, x, n, r) ≤ 1 + eps(x)
+        end
+    end
+    # no rounding: the exponent is exact, also when Base is not used
+    for r ∈ (RoundDown, RoundUp)
+        @test _fround(^, IntervalRounding{:none}(), -1.0000000000000007, typemin(Int32), r) ≈ 0.9999985694895486
+        @test _fround(^, IntervalRounding{:none}(), 2.0, typemin(Int32), r) === 0.0
+        @test _fround(^, IntervalRounding{:none}(), 1.5f0, typemin(Int64), r) === 0f0
+        @test _fround(^, IntervalRounding{:none}(), Float16(1.5), typemin(Int32), r) === Float16(0)
+        @test _fround(^, IntervalRounding{:none}(), Float16(-1.5), typemin(Int64) + 1, r) === -Float16(0)
+        @test _fround(^, IntervalRounding{:none}(), nextfloat(1f0), 2^24 + 1, r) === 7.389056f0
+        @test _fround(^, IntervalRounding{:none}(), -2.0, Int64(2)^53 + 1, r) === -Inf
+        @test _fround(^, IntervalRounding{:none}(), Float16(3), 2^16, r) === Inf16
+        # representable exponents of large magnitude, with or without Base (wrong sign on Julia 1.10)
+        for n ∈ (-21905202399420584, big(-21905202399420584))
+            @test 9.2603e36 < _fround(^, IntervalRounding{:none}(), 0.9999999999999961, n, r) < 9.2605e36
+        end
+        for n ∈ (-17186633085539192, big(-17186633085539192))
+            @test 306.2 < _fround(^, IntervalRounding{:none}(), -0.9999999999999997, n, r) < 306.3
+        end
+        @test 306.2 < _fround(^, IntervalRounding{:none}(), -0.9999999999999997, -1.7186633085539192e16, r) < 306.3
+    end
+    x = nextfloat(1f0)
+    n = 2^24 + 1
+    t = setprecision(() -> BigFloat(x)^n, BigFloat, 256)
+    for ir ∈ (IntervalRounding{:correct}(), IntervalRounding{:ulp}())
+        @test Float32(_fround(^, ir, x, n, RoundDown), RoundDown) === Float32(t, RoundDown)
+        @test Float32(_fround(^, ir, x, n, RoundUp), RoundUp) === Float32(t, RoundUp)
+    end
+    for n ∈ (typemin(Int64), -(big(2)^70))
+        @test iszero(_fround(^, IntervalRounding{:correct}(), 2.0, n, RoundDown))
+        @test Float64(_fround(^, IntervalRounding{:correct}(), 2.0, n, RoundUp), RoundUp) === nextfloat(0.0)
+    end
+    # precision of the base, not the global precision
+    y = BigFloat(3; precision = 256)
+    setprecision(BigFloat, 4) do
+        for ir ∈ (IntervalRounding{:correct}(), IntervalRounding{:ulp}()), r ∈ (RoundDown, RoundUp)
+            z = _fround(^, ir, y, 17, r)
+            @test precision(z) == 256
+            @test z == 129140163
+        end
+    end
+    # CoreMath is only used when the exponent is representable
+    if isdefined(CoreMath, :libcoremath)
+        for T ∈ (Float32, Float64)
+            @test _fround(^, IntervalRounding{:ulp}(), T(2), 3, RoundDown) === prevfloat(T(8))
+            @test _fround(^, IntervalRounding{:ulp}(), T(2), 3, RoundUp) === nextfloat(T(8))
+            # correctly rounded, hence not widened by `prevfloat`
+            @test _fround(^, IntervalRounding{:ulp}(), T(-1), Int64(maxintfloat(T)) + 1, RoundDown) === T(-1)
+        end
+    end
+    @test _fround(^, IntervalRounding{:ulp}(), Float16(2), 3, RoundDown) == 8
+    @test _fround(^, IntervalRounding{:none}(), 2.0, 3, RoundDown) === 8.0
 end

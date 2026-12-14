@@ -15,41 +15,60 @@ either a specific decoration, or one of two following options:
 
 Implement the `cancelMinus` function of the IEEE Standard 1788-2015 (Section 9.2).
 """
-function cancelminus(x::BareInterval{T}, y::BareInterval{T}) where {T<:NumTypes}
-    isempty_interval(x) & (isempty_interval(y) | !isunbounded(y)) && return emptyinterval(BareInterval{T})
+function cancelminus(x::BareInterval{T}, y::BareInterval{S}) where {T<:NumTypes,S<:NumTypes}
+    R = promote_numtype(T, S)
 
-    isunbounded(x) | isunbounded(y) | isempty_interval(y) && return entireinterval(BareInterval{T})
+    isempty_interval(x) & (isempty_interval(y) | !isunbounded(y)) && return emptyinterval(BareInterval{R})
 
-    diam(x) < diam(y) && return entireinterval(BareInterval{T})
+    isunbounded(x) | isunbounded(y) | isempty_interval(y) && return entireinterval(BareInterval{R})
 
-    z_lo, z_hi = bounds(@round(T, inf(x) - inf(y), sup(x) - sup(y)))
-    z_lo > z_hi && return entireinterval(BareInterval{T})
+    # no `z` satisfies `y + z == x` when `x` is narrower than `y`
+    _cmpdiff(inf(x), inf(y), sup(x), sup(y)) > 0 && return entireinterval(BareInterval{R})
+
+    # `z` grows with `x` and shrinks with `y`
+    x_lo, x_hi = _round(R, inf(x), RoundDown), _round(R, sup(x), RoundUp)
+    y_lo, y_hi = _round(R, inf(y), RoundUp), _round(R, sup(y), RoundDown)
+    z_lo, z_hi = bounds(@round(R, x_lo - y_lo, x_hi - y_hi))
 
     # corner case 2 (page 62) involving unbounded z
-    z_lo == typemax(T) && return _unsafe_bareinterval(T, prevfloat(z_lo), z_hi)
-    z_hi == typemin(T) && return _unsafe_bareinterval(T, z_lo, nextfloat(z_hi))
+    z_lo == typemax(R) && return _unsafe_bareinterval(R, _finitemax(R), z_hi)
+    z_hi == typemin(R) && return _unsafe_bareinterval(R, z_lo, _finitemin(R))
 
-    z = _unsafe_bareinterval(T, z_lo, z_hi)
-    isunbounded(z) && return z
-
-    if T <: AbstractFloat # rational arithmetic is exact, so corner case 1 cannot occur
-        # corner case 1 (page 62) involving finite precision for diam(x) and diam(y)
-        w_lo, w_hi = bounds(@round(T, inf(y) + z_lo, sup(y) + z_hi))
-        (diam(x) == diam(y)) & ((prevfloat(inf(x)) > w_lo) | (nextfloat(sup(x)) < w_hi)) && return entireinterval(BareInterval{T})
-    end
-
-    return z
+    return _unsafe_bareinterval(R, z_lo, z_hi)
 end
-cancelminus(x::BareInterval, y::BareInterval) = cancelminus(promote(x, y)...)
 
 function cancelminus(x::Interval, y::Interval; dec = :default)
     d = min(decoration(x), decoration(y))
-    d == ill && return nai(promote_type(numtype(x), numtype(y))) # one of the inputs is an NaI
+    d == ill && return _min_decoration(nai(promote_numtype(numtype(x), numtype(y))), ill, isguaranteed(x) & isguaranteed(y)) # one of the inputs is an NaI
     r = cancelminus(_bareinterval(x), _bareinterval(y))
     d = min(d, decoration(r))
     t = isguaranteed(x) & isguaranteed(y)
     return _set_decoration(_unsafe_interval(r, d, t), dec)
 end
+
+# sign of `(a - b) - (c - d)`, computed exactly
+function _cmpdiff(a::T, b::T, c::T, d::T) where {T<:AbstractFloat}
+    if T === BigFloat # all operations at the same precision
+        p = max(precision(a), precision(b), precision(c), precision(d))
+        a, b, c, d = BigFloat(a; precision = p), BigFloat(b; precision = p), BigFloat(c; precision = p), BigFloat(d; precision = p)
+    end
+    s, e = _twodiff(a, b)
+    t, f = _twodiff(c, d)
+    # both overflow: the operands have a magnitude of at least `2^969`, so halving them is exact
+    isinf(s) & (s == t) && return _cmpdiff(ldexp(a, -1), ldexp(b, -1), ldexp(c, -1), ldexp(d, -1))
+    s == t && return (e > f) - (e < f)
+    return (s > t) - (s < t) # rounding to nearest is monotone
+end
+_cmpdiff(a, b, c, d) = _cmp(_rational(a) - _rational(b), _rational(c) - _rational(d))
+
+# TwoSum: `a - b == s + e` exactly, where `s` is `a - b` rounded to nearest
+function _twodiff(a, b)
+    s = _rn(-, a, b)
+    t = _rn(-, s, a)
+    return s, _rn(-, _rn(-, a, _rn(-, s, t)), _rn(+, b, t))
+end
+_rn(f, x, y) = f(x, y)
+_rn(f, x::BigFloat, y::BigFloat) = _fround(f, IntervalRounding{:correct}(), x, y, RoundNearest)
 
 """
     cancelplus(x, y; dec = :default)

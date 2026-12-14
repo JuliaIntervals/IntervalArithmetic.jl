@@ -169,3 +169,8 @@ end
         @test any(!isempty(string(ds.text...)) for (_, ds) ∈ meta[b].docs)
     end
 end
+
+@testset "min and max: a bound conversion lowers the decoration" begin
+    @test decoration(max(interval(Rational{Int64}, 125361), interval(Float16, 0.5))) == dac
+    @test decoration(min(interval(Rational{Int64}, -125361), interval(Float16, 0.5))) == dac
+end

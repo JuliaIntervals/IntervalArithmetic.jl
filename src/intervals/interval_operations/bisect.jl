@@ -7,9 +7,11 @@ to the midpoint.
 
 Split the `i`-th component of a vector `x` at a relative position `α`, where
 `α = 0.5` corresponds to the midpoint.
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
 function bisect(x::BareInterval{T}, α::Real = 0.5) where {T<:NumTypes}
-    0 ≤ α ≤ 1 || return throw(DomainError(α, "`bisect` only accepts a relative position between 0 and 1"))
+    0 < α < 1 || return throw(DomainError(α, "α must be strictly between 0 and 1"))
     isatomic(x) && return (x, emptyinterval(BareInterval{T}))
     m = mid(x, α)
     return (_unsafe_bareinterval(T, inf(x), m), _unsafe_bareinterval(T, m, sup(x)))
@@ -38,6 +40,8 @@ has no such splitting and is rejected; use [`bisect`](@ref) instead.
 Split the `i`-th component of a vector `x` in `n[i]` intervals of the
 same diameter; `n` can be a tuple of integers, or a single integer in which case
 the same `n` is used for all the components of `x`.
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
 mince(x::BareInterval{T}, n::Integer) where {T<:NumTypes} = mince!(Vector{BareInterval{T}}(undef, n), x, n)
 
@@ -56,6 +60,8 @@ _check_minceable(x) = isbounded(x) ||
     mince!(v, x, n)
 
 In-place version of [`mince`](@ref).
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
 function mince!(v::AbstractVector{<:BareInterval}, x::BareInterval{T}, n::Integer) where {T<:NumTypes}
     resize!(v, n)

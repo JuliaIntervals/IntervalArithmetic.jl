@@ -1,12 +1,15 @@
 # bound type mechanism
 
+const RatNumType = Rational{<:Union{Base.BitSigned,BigInt}}
+
+const FloatNumType = Union{Float16,Float32,Float64,BigFloat}
+
 """
     NumTypes
 
-Constant for the supported types of interval bounds. This is set to
-`Union{Rational,AbstractFloat}`.
+Constant for the supported types of interval bounds.
 """
-const NumTypes = Union{Rational,AbstractFloat}
+const NumTypes = Union{RatNumType,FloatNumType}
 
 """
     promote_numtype(T, S)
@@ -16,15 +19,25 @@ Return the bound type used to construct intervals. The bound type is given by
 when `T` is a `Rational{R}` and `S` is an `AbstractIrrational` (or vice-versa),
 in which case the bound type is given by `Rational{promote_type(R, Int64)}`. In
 all other cases, the bound type is given by
-`promote_type(default_numtype(), T, S)`.
+`promote_type(default_numtype(), T, S)`. A rational type with unsigned
+integers, before and after promotion, is replaced by a signed one holding its
+values, e.g. `Rational{UInt64}` by `Rational{Int128}`.
 """
-promote_numtype(::Type{T}, ::Type{S}) where {T<:NumTypes,S<:NumTypes} = promote_type(T, S)
-promote_numtype(::Type{T}, ::Type{S}) where {T<:NumTypes,S} = promote_type(numtype(T), numtype(S))
-promote_numtype(::Type{T}, ::Type{S}) where {T,S<:NumTypes} = promote_type(numtype(T), numtype(S))
-promote_numtype(::Type{T}, ::Type{S}) where {T,S} = promote_type(default_numtype(), numtype(T), numtype(S))
+promote_numtype(::Type{T}, ::Type{S}) where {T,S} =
+    _signed_numtype(_promote_numtype(_signed_numtype(numtype(T)), _signed_numtype(numtype(S))))
 
-promote_numtype(::Type{Rational{T}}, ::Type{<:AbstractIrrational}) where {T<:Integer} = Rational{promote_type(T, Int64)}
-promote_numtype(::Type{<:AbstractIrrational}, ::Type{Rational{T}}) where {T<:Integer} = Rational{promote_type(T, Int64)}
+_promote_numtype(::Type{T}, ::Type{S}) where {T<:NumTypes,S<:NumTypes} = promote_type(T, S)
+_promote_numtype(::Type{T}, ::Type{S}) where {T<:NumTypes,S} = promote_type(T, S)
+_promote_numtype(::Type{T}, ::Type{S}) where {T,S<:NumTypes} = promote_type(T, S)
+_promote_numtype(::Type{T}, ::Type{S}) where {T,S} = promote_type(default_numtype(), T, S)
+
+_promote_numtype(::Type{Rational{T}}, ::Type{<:AbstractIrrational}) where {T<:Union{Base.BitSigned,BigInt}} = Rational{promote_type(T, Int64)}
+_promote_numtype(::Type{<:AbstractIrrational}, ::Type{Rational{T}}) where {T<:Union{Base.BitSigned,BigInt}} = Rational{promote_type(T, Int64)}
+
+# unsigned rationals have no negative values (no `-∞` bound)
+_signed_numtype(::Type{T}) where {T} = T
+_signed_numtype(::Type{Rational{T}}) where {T<:Unsigned} = Rational{signed(widen(T))}
+_signed_numtype(::Type{Rational{Bool}}) = Rational{Int8}
 
 
 
@@ -59,16 +72,7 @@ struct BareInterval{T<:NumTypes}
     lo :: T
     hi :: T
 
-    # need explicit signatures to avoid method ambiguities
-
-    global _unsafe_bareinterval(::Type{T}, a::T, b::T) where {S<:Integer,T<:Rational{S}} =
-        new{T}(_normalisezero(a), _normalisezero(b))
-    _unsafe_bareinterval(::Type{T}, a::T, b::T) where {S<:Union{Int8,UInt8},T<:Rational{S}} =
-        new{T}(_normalisezero(a), _normalisezero(b))
-    _unsafe_bareinterval(::Type{T}, a::T, b::T) where {S<:Union{Int16,UInt16},T<:Rational{S}} =
-        new{T}(_normalisezero(a), _normalisezero(b))
-
-    _unsafe_bareinterval(::Type{T}, a::T, b::T) where {T<:AbstractFloat} =
+    global _unsafe_bareinterval(::Type{T}, a::T, b::T) where {T<:NumTypes} =
         new{T}(_normalisezero(a), _normalisezero(b))
 end
 
@@ -95,24 +99,30 @@ _sup(x::Real) = x
 #
 
 _round(::Type{T}, a, r::RoundingMode) where {T<:NumTypes} = __round(T, a, r)
+_round(::Type{T}, a::T, ::RoundingMode) where {T<:NumTypes} = a # as `_unsafe_bareinterval`
 # irrationals
 _round(::Type{<:NumTypes}, ::AbstractIrrational, ::RoundingMode) = throw(ArgumentError("only irrationals from MathConstants or IrrationalConstants.jl are supported"))
-for irr ∈ (:(:π), :(:γ), :(:catalan)) # irrationals supported by MPFR
+for irr ∈ (:(:π), :(:γ), :(:catalan), :(:ℯ), :(:φ))
     @eval _round(::Type{T}, a::Irrational{$irr}, r::RoundingMode) where {T<:NumTypes} =
-        __round(T, BigFloat(a, r; precision = precision(float(T))), r)
+        __round(T, _bigfloat(a, r; precision = precision(float(T))), r)
+end
+for irr ∈ (:(:π), :(:γ), :(:catalan)) # irrationals supported by MPFR
+    @eval _bigfloat(a::Irrational{$irr}, r::RoundingMode; precision::Integer) = BigFloat(a, r; precision)
 end
 # irrationals not supported by MPFR, use their exact formula ℯ = exp(1), φ = (1+sqrt(5))/2.
 # The rounding mode is fixed to `:correct` rather than taken from `default_rounding()`:
 # the enclosure of a constant must be rigorous whatever the configuration, and the
 # generated `bareinterval(::Type{T}, ::Irrational)` bakes the result in at its
 # first generation, which method invalidation does not track.
-_round(::Type{T}, ::Irrational{:ℯ}, r::RoundingMode) where {T<:NumTypes} =
-    __round(T, _fround(exp, IntervalRounding{:correct}(), BigFloat(1; precision = precision(float(T))), r), r)
-function _round(::Type{T}, ::Irrational{:φ}, r::RoundingMode) where {T<:NumTypes}
+_bigfloat(::Irrational{:ℯ}, r::RoundingMode; precision::Integer) =
+    _fround(exp, IntervalRounding{:correct}(), BigFloat(1; precision), r)
+function _bigfloat(::Irrational{:φ}, r::RoundingMode; precision::Integer)
     ir = IntervalRounding{:correct}()
-    sqrt5 = _fround(sqrt, ir, BigFloat(5; precision = precision(float(T))), r)
-    return __round(T, _fround(/, ir, _fround(+, ir, one(BigFloat), sqrt5, r), BigFloat(2), r), r)
+    sqrt5 = _fround(sqrt, ir, BigFloat(5; precision = max(precision, 3)), r)
+    return _fround(/, ir, _fround(+, ir, one(BigFloat), sqrt5, r), BigFloat(2), r)
 end
+# other irrationals (e.g. IrrationalConstants.jl) are enclosed at the current precision
+_bigfloat(a::AbstractIrrational, r::RoundingMode; precision::Integer) = setprecision(() -> _round(BigFloat, a, r), BigFloat, precision)
 # floats
 __round(::Type{T}, a, r::RoundingMode) where {T<:AbstractFloat} = T(a, r)
 # Base's `T(::Rational, r)` can round the wrong way, so a directed division is used when the
@@ -135,56 +145,28 @@ function _bigfloat(x::Rational, r::RoundingMode; precision::Integer)
           (Ref{BigFloat}, Ref{BigFloat}, Ref{BigInt}, Base.MPFR.MPFRRoundingMode), z, n, d, r)
     return z
 end
-# rationals
-__round(::Type{T}, a::Rational, r::RoundingMode{:Down}) where {S<:Integer,T<:Rational{S}} = __round_rational(T, a, r)
-__round(::Type{T}, a::Rational, r::RoundingMode{:Up}) where {S<:Integer,T<:Rational{S}} = __round_rational(T, a, r)
-__round_rational(::Type{Rational{BigInt}}, a::Rational, ::RoundingMode) = Rational{BigInt}(a)
-# Outward rounding to a rational whose numerator and denominator fit in `S`; it is exact if
-# `a` fits in `T`. Otherwise, the convergents and semiconvergents of the continued fraction
-# of `|a|` approach `|a|` alternately from below and from above: the last one which fits on
-# the wanted side is used, or zero or an infinity if there is none.
-function __round_rational(::Type{T}, a::Rational, r::RoundingMode) where {S<:Integer,T<:Rational{S}}
-    (typemin(S) ≤ numerator(a) ≤ typemax(S)) & (denominator(a) ≤ typemax(S)) && return T(a)
-    neg = a < 0
-    if neg & (S <: Unsigned)
-        r === RoundUp && return zero(T)
-        throw(ArgumentError("$a has no lower bound in $T"))
-    end
-    x = abs(Rational{BigInt}(a))
-    down = (r === RoundDown) != neg # is `|a|` rounded down?
-    P, Q = ifelse(neg, -big(typemin(S)), big(typemax(S))), big(typemax(S)) # largest numerator, denominator
-    bound = ifelse(down, zero(x), big(1) // big(0))
-    p₀, q₀, p, q = big(0), big(1), big(1), big(0) # the two previous convergents, 0/1 and 1/0
-    y, below = x, true
-    # the continued fraction of a rational is finite and its last convergent is `x`, which does
-    # not fit: hence the loop ends
-    while true
-        n = fld(numerator(y), denominator(y))
-        # largest `k ≤ n` such that the semiconvergent `(k p + p₀) / (k q + q₀)` fits
-        k = min(n, p == 0 ? n : (P - p₀) ÷ p, q == 0 ? n : (Q - q₀) ÷ q)
-        c = (k * p + p₀) // (k * q + q₀)
-        below == down && (bound = c)
-        k < n && return T(ifelse(neg, -bound, bound))
-        p₀, q₀, p, q = p, q, numerator(c), denominator(c)
-        y, below = inv(y - n), !below
-    end
+# rationals: exact for `Rational{BigInt}`, otherwise rounded outward through `Float64`
+__round(::Type{Rational{BigInt}}, a::Union{Integer,Rational,AbstractFloat}, ::Union{RoundingMode{:Down},RoundingMode{:Up}}) = _rational(a)
+function __round(::Type{T}, a::Real, r::Union{RoundingMode{:Down},RoundingMode{:Up}}) where {S<:Base.BitSigned,T<:Rational{S}}
+    a isa Union{Integer,Rational} && (typemin(S) ≤ numerator(a) ≤ typemax(S)) & (denominator(a) ≤ typemax(S)) && return T(a)
+    x = __round(Float64, a, r)
+    iszero(x) && return zero(T)
+    isinf(x) && return ifelse(x > 0, one(S), -one(S)) // zero(S)
+    x > typemax(S) && return ifelse(r === RoundDown, T(typemax(S)), one(S) // zero(S))
+    x < typemin(S) && return ifelse(r === RoundDown, -one(S) // zero(S), T(typemin(S)))
+    # `x * 2^k` is exact and its rounding fits in `S`
+    B = 8sizeof(S) - 2
+    k = clamp(B - 1 - exponent(x), 0, B)
+    return round(S, ldexp(x, k), r) // (one(S) << k)
 end
-__round(::Type{T}, a, r::RoundingMode{:Down}) where {S<:Integer,T<:Rational{S}} =
-    rationalize(S, prevfloat(__float(S)(a, r)))
-__round(::Type{T}, a, r::RoundingMode{:Up}) where {S<:Integer,T<:Rational{S}} =
-    rationalize(S, nextfloat(__float(S)(a, r)))
-# need the following since `float(Int8) == float(Int16) == Float64`
-__float(::Type{T}) where {T<:Integer} = float(T)
-__float(::Type{T}) where {T<:Union{Int8,UInt8}} = Float16
-__float(::Type{T}) where {T<:Union{Int16,UInt16}} = Float32
 
 BareInterval{T}(x::BareInterval) where {T<:NumTypes} = convert(BareInterval{T}, x)
 
 """
     bareinterval(T, a, b)
 
-Create the bare interval ``[a, b]`` according to the IEEE Standard 1788-2015.
-The validity of the interval is checked by [`is_valid_interval`](@ref): if
+Create the bare interval ``[a, b]`` according to the IEEE Standard 1788-2015
+(function `numsToInterval`, Sections 10.5.8 and 12.12.7). The validity of the interval is checked by [`is_valid_interval`](@ref): if
 `true` then a `BareInterval{T}` is constructed, otherwise an empty interval is
 returned.
 
@@ -203,10 +185,10 @@ julia> using IntervalArithmetic
 julia> setdisplay(:full);
 
 julia> bareinterval(1//1, π)
-BareInterval{Rational{Int64}}(1//1, 85563208//27235615)
+BareInterval{Rational{Int64}}(1//1, 7074237752028441//2251799813685248)
 
 julia> bareinterval(Rational{Int32}, 1//1, π)
-BareInterval{Rational{Int32}}(1//1, 85563208//27235615)
+BareInterval{Rational{Int32}}(1//1, 843314857//268435456)
 
 julia> bareinterval(1, π)
 BareInterval{Float64}(1.0, 3.1415926535897936)
@@ -363,6 +345,13 @@ _bareinterval(x::Interval) = x.bareinterval
 # avoid inlining the expanded code from @warn
 @noinline _warn_interval_nai() = @warn "interval part of NaI"
 
+"""
+    bareinterval(x::Interval)
+
+Return the bare interval of `x`.
+
+Implement the `intervalPart` function of the IEEE Standard 1788-2015 (Section 11.5.2).
+"""
 function bareinterval(x::Interval)
     decoration(x) == ill && _warn_interval_nai()
     return x.bareinterval
@@ -373,6 +362,8 @@ bareinterval(::Type{T}, x::Interval) where {T} = bareinterval(T, bareinterval(x)
     decoration(x::Interval)
 
 Return the decoration of interval x.
+
+Implement the `decorationPart` function of the IEEE Standard 1788-2015 (Section 11.5.2).
 
 See [`Decoration`](@ref) for more infomation.
 """
@@ -449,7 +440,8 @@ isguaranteed(::Number) = false
 """
     interval([T,] a, b, d = com; format = :infsup)
 
-Create the interval ``[a, b]`` according to the IEEE Standard 1788-2015. The
+Create the interval ``[a, b]`` according to the IEEE Standard 1788-2015 (functions
+`numsToInterval` and `newDec`, Sections 10.5.8, 11.5.1 and 12.12.7). The
 validity of the interval is checked by [`is_valid_interval`](@ref): if `true`
 then an `Interval{T}` is constructed, otherwise an NaI (Not an Interval) is
 returned.
@@ -469,10 +461,10 @@ julia> using IntervalArithmetic
 julia> setdisplay(:full);
 
 julia> interval(1//1, π)
-Interval{Rational{Int64}}(1//1, 85563208//27235615, com, true)
+Interval{Rational{Int64}}(1//1, 7074237752028441//2251799813685248, com, true)
 
 julia> interval(Rational{Int32}, 1//1, π)
-Interval{Rational{Int32}}(1//1, 85563208//27235615, com, true)
+Interval{Rational{Int32}}(1//1, 843314857//268435456, com, true)
 
 julia> interval(1, π)
 Interval{Float64}(1.0, 3.1415926535897936, com, true)
@@ -595,20 +587,16 @@ end
 _interval_midpoint(::Type{T}, m::Complex, r, d::Decoration) where {T<:NumTypes} =
     complex(_interval_midpoint(T, real(m), r, d), _interval_midpoint(T, imag(m), r, d))
 
-function _interval_midpoint(::Type{T}, m, r::Complex{<:Interval}, d::Decoration) where {T<:NumTypes}
-    isthinzero(imag(r)) || return throw(DomainError(r, "imaginary part must be zero"))
-    return _interval_midpoint(T, m, real(r), d)
-end
+_interval_midpoint(::Type{T}, m, r::Complex{<:Interval}, d::Decoration) where {T<:NumTypes} =
+    _interval_midpoint(T, m, convert(Interval{T}, r), d)
 
 function _interval_midpoint(::Type{T}, m, r::Complex, d::Decoration) where {T<:NumTypes}
     iszero(imag(r)) || return throw(DomainError(r, "imaginary part must be zero"))
     return _interval_midpoint(T, m, real(r), d)
 end
 
-function _interval_midpoint(::Type{T}, m::Complex, r::Complex{<:Interval}, d::Decoration) where {T<:NumTypes}
-    isthinzero(imag(r)) || return throw(DomainError(r, "imaginary part must be zero"))
-    return _interval_midpoint(T, m, real(r), d)
-end
+_interval_midpoint(::Type{T}, m::Complex, r::Complex{<:Interval}, d::Decoration) where {T<:NumTypes} =
+    _interval_midpoint(T, m, convert(Interval{T}, r), d)
 
 function _interval_midpoint(::Type{T}, m::Complex, r::Complex, d::Decoration) where {T<:NumTypes}
     iszero(imag(r)) || return throw(DomainError(r, "imaginary part must be zero"))
@@ -625,6 +613,10 @@ Base.promote_rule(::Type{Interval{T}}, ::Type{S}) where {T<:NumTypes,S<:Real} =
 
 Base.promote_rule(::Type{T}, ::Type{Interval{S}}) where {T<:Real,S<:NumTypes} =
     Interval{promote_numtype(T, S)}
+
+# the abstract type promotes to itself, as `promote_type(Complex, Complex{Float64})`
+Base.promote_rule(::Type{Interval}, ::Type{Interval{T}}) where {T<:NumTypes} = Interval
+Base.promote_rule(::Type{Interval{T}}, ::Type{Interval}) where {T<:NumTypes} = Interval
 
 # need explicit signatures to avoid method ambiguities
 for S ∈ (:Bool, :BigFloat)
@@ -645,12 +637,17 @@ Base.promote_rule(::Type{T}, ::Type{Interval{S}}) where {T<:AbstractIrrational,S
 Interval{T}(x::Real) where {T<:NumTypes} = convert(Interval{T}, x)
 Interval(x::Real) = Interval{promote_numtype(numtype(x), numtype(x))}(x)
 Interval{T}(x::Interval) where {T<:NumTypes} = convert(Interval{T}, x) # needed to resolve method ambiguity
+Interval{T}(x::Complex{<:Interval}) where {T<:NumTypes} = convert(Interval{T}, x)
+Interval(x::Complex{<:Interval}) = Interval{numtype(real(x))}(x)
 
 Base.convert(::Type{Interval{T}}, x::Interval) where {T<:NumTypes} = interval(T, x)
+Base.convert(::Type{Interval{T}}, x::Interval{T}) where {T<:NumTypes} = x
 
 function Base.convert(::Type{Interval{T}}, x::Complex{<:Interval}) where {T<:NumTypes}
+    isnai(x) && return nai(T)
+    isempty_interval(x) && return _unsafe_interval(emptyinterval(BareInterval{T}), trv, isguaranteed(real(x)) & isguaranteed(imag(x)))
     isthinzero(imag(x)) || return throw(DomainError(x, "imaginary part must be zero"))
-    return convert(Interval{T}, real(x))
+    return _min_decoration(convert(Interval{T}, real(x)), decoration(imag(x)), isguaranteed(imag(x)))
 end
 
 Base.convert(::Type{Complex{Interval{T}}}, x::Interval) where {T<:NumTypes} =

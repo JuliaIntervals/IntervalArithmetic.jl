@@ -130,3 +130,36 @@ end
     @test_throws MethodError cancelplus(z, z)
     @test_throws MethodError cancelminus([interval(1)], [interval(1)])
 end
+
+@testset "exact width condition and mixed bound types" begin
+    # `width(x) < width(y)` although the rounded diameters are equal: no solution, hence Entire
+    @test isentire_interval(cancelminus(interval(-4.0, 0.9999999999999994), interval(-2.9999999999999996, 2.0)))
+    @test isentire_interval(cancelminus(interval(5e-324, 3.0), interval(-1.0, 2.0)))
+    # a solution exists: it is returned, not Entire
+    @test isequal_interval(cancelminus(interval(0.1), interval(0.1)), interval(0.0))
+    @test isequal_interval(cancelminus(interval(1.0, 2.0), interval(0.5, 1.5)), interval(0.5))
+    # `y` is not representable in the bound type of `x`: the exact solution is enclosed
+    z = cancelminus(interval(1.0, 2.0), interval(1//3, 2//3))
+    @test in_interval(2//3, z) & in_interval(4//3, z) & (sup(z) - inf(z) < 1e-15 + 2//3)
+    z = cancelplus(interval(1.0, 2.0), interval(-2//3, -1//3))
+    @test in_interval(2//3, z) & in_interval(4//3, z)
+    setprecision(BigFloat, 20) do
+        x = interval(BigFloat, 1, 3)
+        y = interval(0.1, 1.1)
+        z = cancelminus(x, y)
+        @test (inf(z) ≤ big(1) - big(0.1)) & (big(3) - big(1.1) ≤ sup(z))
+    end
+    # bounds of the same type are not rounded
+    h = nextfloat(BigFloat(1; precision = 2000))
+    @test isequal_interval(cancelminus(bareinterval(h, nextfloat(h)), bareinterval(h, h)), bareinterval(zero(h), big(2.0)^-1999))
+end
+
+@testset "cancelminus: widths compared exactly" begin
+    h = ldexp(big(1.0), 2^40) # `Rational{BigInt}` cannot hold it
+    @test isthinzero(cancelminus(bareinterval(h, 2h), bareinterval(h, 2h)))
+    @test isentire_interval(cancelminus(bareinterval(0.0, floatmax()), bareinterval(-floatmax(), floatmax())))
+    @test isequal_interval(cancelminus(bareinterval(-floatmax(), floatmax()), bareinterval(-floatmax(), floatmax())), bareinterval(0.0))
+    @test isentire_interval(cancelminus(bareinterval(1.0, 1.0 + eps()), bareinterval(1.0, 1.0 + 2eps())))
+    y = bareinterval(Rational{Int16}, 1//200, 3//199)
+    @test issubset_interval(bareinterval(-1//200, 196//199), cancelminus(bareinterval(0.0, 1.0), y))
+end

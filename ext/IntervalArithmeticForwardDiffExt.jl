@@ -23,6 +23,11 @@ Base.promote_rule(::Type{ExactReal{S}}, ::Type{Dual{T, V, N}}) where {S<:Real, T
 Base.promote_rule(::Type{Dual{T, V, N}}, ::Type{ExactReal{S}}) where {S<:Real, T, V, N} =
     Dual{T,ExactReal{IntervalArithmetic.promote_numtype(V, S)},N}
 
+Base.isequal(::Interval, ::Dual) = false # needed to resolve ambiguity
+Base.:^(x::Dual, y::Interval) = invoke(^, Tuple{Dual,Real}, x, y) # needed to resolve ambiguity
+Base.muladd(x::Bool, y::Interval, z::Dual) = invoke(muladd, Tuple{Real,Real,Dual}, x, y, z) # needed to resolve ambiguity
+Base.muladd(x::Interval, y::Bool, z::Dual) = invoke(muladd, Tuple{Real,Real,Dual}, x, y, z) # needed to resolve ambiguity
+Base.isequal(::Dual, ::Interval) = false
 Base.:(==)(x::Interval, y::Dual) = x == value(y)
 Base.:(==)(x::Dual, y::Interval) = value(x) == y
 Base.:<(x::Interval, y::Dual) = x < value(y)

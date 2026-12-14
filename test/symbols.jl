@@ -30,7 +30,7 @@ end
 
     y = (1//1)..π
     @test y isa Interval{Rational{Int64}}
-    @test inf(y) == 1//1 && sup(y) == 85563208//27235615
+    @test inf(y) == 1//1 && sup(y) == 7074237752028441//2251799813685248
     @test decoration(y) === com && isguaranteed(y)
 
     z = 1..2
@@ -53,7 +53,7 @@ end
 
     y = 0//1 ± π
     @test y isa Interval{Rational{Int64}}
-    @test inf(y) == -85563208//27235615 && sup(y) == 85563208//27235615
+    @test inf(y) == -7074237752028441//2251799813685248 && sup(y) == 7074237752028441//2251799813685248
     @test decoration(y) === com && isguaranteed(y)
 
     @test isequal_interval(1 ± 0, interval(1, 1))

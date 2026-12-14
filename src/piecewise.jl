@@ -141,6 +141,7 @@ end
 
 Piecewise(pairs::Vararg{Pair,N}; continuity = ntuple(i -> -1, Val(N-1))) where {N} =
     Piecewise(first.(pairs), last.(pairs), Tuple(continuity))
+Piecewise() = throw(ArgumentError("a Piecewise function needs at least one piece"))
 
 domains(piecewise::Piecewise) = piecewise.domains
 pieces(piecewise::Piecewise) = zip(domains(piecewise), piecewise.fs)
@@ -157,42 +158,54 @@ function (piecewise::Piecewise)(x::Real)
     return throw(DomainError(x, "piecewise function was called outside of its domain $(domain_string(piecewise))"))
 end
 
-function (piecewise::Piecewise)(X::Interval{T}) where {T}
+function (piecewise::Piecewise)(X::Interval{T}) where {T<:NumTypes}
+    isnai(X) && return X
     input_domain = Domain(X)
     t = isguaranteed(X)
-    overlap_domain(input_domain, piecewise) || return _unsafe_interval(emptyinterval(BareInterval{T}), trv, t)
+    outputs = Interval{T}[]
+    first_piece = last_piece = 0 # first and last pieces met by `X`
+    for (k, (piece_domain, f)) ∈ enumerate(pieces(piecewise))
+        d = intersect_domain(input_domain, piece_domain)
+        isempty_domain(d) && continue
+        first_piece == 0 && (first_piece = k)
+        last_piece = k
+        # at least the bound type of `X`, and wide enough for the bounds of `d`
+        R = promote_numtype(T, promote_numtype(numtype(inf(d)), numtype(sup(d))))
+        push!(outputs, f(_unsafe_interval(bareinterval(R, inf(d), sup(d)), decoration(X), t)))
+    end
+    isempty(outputs) && return _unsafe_interval(emptyinterval(BareInterval{T}), trv, t)
+    any(isnai, outputs) && return _min_decoration(nai(T), ill, t & all(isguaranteed, outputs))
 
     if !in_domain(input_domain, piecewise)
         dec = trv
-    elseif any(s -> in_domain(s, input_domain), discontinuities(piecewise))
+    elseif any(<(0), piecewise.continuity[first_piece:last_piece-1]) # a discontinuous junction between the pieces met
         dec = def
     else
         dec = com
     end
-
-    outputs = Interval{T}[]
-    for (piece_domain, f) ∈ pieces(piecewise)
-        piece_input = intersect_domain(input_domain, piece_domain)
-        isempty_domain(piece_input) && continue
-        push!(outputs, f(_unsafe_interval(bareinterval(inf(piece_input), sup(piece_input)), decoration(X), t)))
-    end
-
-    dec = min(dec, minimum(decoration, outputs))
-    return setdecoration(reduce(hull, outputs), dec)
+    # the pieces need not propagate the flags of their input, e.g. `@exact Returns(value)`
+    dec = min(dec, decoration(X), minimum(decoration, outputs))
+    t &= all(isguaranteed, outputs)
+    return setdecoration(_unsafe_interval(_bareinterval(reduce(hull, outputs)), trv, t), dec)
 end
 
 #
 
-# whether `domain` is contained in the union of the (ordered) domains of `piecewise`
+# whether `domain` is contained in the union of the (ordered) domains of `piecewise`;
+# an infinite bound is not a point, so whether it is open or closed is irrelevant
 function in_domain(domain, piecewise)
-    loval, lobound = lowerbound(domain)
+    loval, lobound = lowerbound(domain) # from where the coverage is still needed
     hival, hibound = upperbound(domain)
     for piece ∈ domains(piecewise)
-        supval, supbound = upperbound(piece)
-        (supval < loval || (supval == loval && !(lobound === supbound === :closed))) && continue
         infval, infbound = lowerbound(piece)
-        (infval < loval || (infval == loval && (infbound === :closed || lobound === :open))) || return false
-        (hival < supval || (hival == supval && (supbound === :closed || hibound === :open))) && return true
+        supval, supbound = upperbound(piece)
+        ends_before = supval < loval || (supval == loval && !(lobound === supbound === :closed))
+        ends_before && continue
+        starts_after = !(infval < loval || (infval == loval && (infbound === :closed || lobound === :open || isinf(loval))))
+        starts_after && return false # gap
+        reaches_end = hival < supval || (hival == supval && (supbound === :closed || hibound === :open || isinf(hival)))
+        reaches_end && return true
+        # the coverage is next needed right after the piece
         loval, lobound = supval, ifelse(supbound === :closed, :open, :closed)
     end
     return false

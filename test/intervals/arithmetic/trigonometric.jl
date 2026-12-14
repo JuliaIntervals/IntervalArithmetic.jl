@@ -410,6 +410,10 @@ end
     # acot(0) = π/2; the jump at 0 is decorated like the branch cut of two-argument atan
     @test isequal_interval(acot(bareinterval(0.0)), IntervalArithmetic._half_pi(Float64))
     @test in_interval(acot(0.0), acot(bareinterval(0.0)))
+    z = acot(complex(interval(0.0), interval(0.0)))
+    @test isequal_interval(z, complex(acot(interval(0.0)), interval(0.0))) & (decoration(imag(z)) == dac)
+    @test in_interval(π/2, real(acot(complex(interval(0.0, 1.0), interval(0.0)))))
+    @test in_interval(-π/2, real(acot(complex(interval(-1.0, 1.0), interval(0.0)))))
     @test bounds(acot(bareinterval(-1.0, 1.0))) == (-1.5707963267948968, 1.5707963267948968)
     @test bounds(acot(bareinterval(0.0, 1.0))) == (0.7853981633974483, 1.5707963267948968)
     @test bounds(acot(bareinterval(-1.0, 0.0))) == (-1.5707963267948968, 1.5707963267948968)
@@ -589,6 +593,13 @@ end
     @test in_interval(asin(0.5), real(asin(complex(interval(0.5), interval(0.0)))))
     @test in_interval(acos(0.5), real(acos(complex(interval(0.5), interval(0.0)))))
     @test in_interval(atan(0.5), real(atan(complex(interval(0.5), interval(0.0)))))
+    for f ∈ (acosh, atanh, asinh), z ∈ (0.3 + 0.2im, -2.0 + 0.5im, -0.7 - 3.0im, 1e200 + 1e200im)
+        r = f(interval(z))
+        v = setprecision(() -> f(Complex{BigFloat}(z)), BigFloat, 512)
+        @test in_interval(real(v), real(r)) & in_interval(imag(v), imag(r))
+    end
+    s, c = sincospi(interval(0.25 + 0.5im))
+    @test isequal_interval(s, sinpi(interval(0.25 + 0.5im))) & isequal_interval(c, cospi(interval(0.25 + 0.5im)))
 end
 
 @testset "point enclosure" begin
@@ -611,5 +622,60 @@ end
     x = bareinterval(-2.4, -0.3)
     for s ∈ range(inf(y), sup(y); length = 5), t ∈ range(inf(x), sup(x); length = 5)
         @test in_interval(atan(s, t), atan(y, x))
+    end
+end
+
+@testset "tanpi" begin
+    @test isequal_interval(tanpi(interval(1.0)), interval(0.0))
+    @test isempty_interval(tanpi(interval(0.5)))
+    @test decoration(tanpi(interval(0.5))) == trv
+    @test isentire_interval(tanpi(bareinterval(0.4, 0.6)))
+    @test decoration(tanpi(interval(0.0, 0.25))) == com
+    for (a, b) ∈ ((0.1, 0.2), (0.6, 0.7), (-0.1, 0.1), (1.3, 1.4)), t ∈ range(a, b; length = 5)
+        y = tanpi(interval(a, b))
+        @test in_interval(tanpi(big(t)), y)
+        @test diam(y) ≤ (tanpi(big(b)) - tanpi(big(a))) * (1 + 1e-12)
+    end
+    @test in_interval(1, tanpi(interval(2.0^50 + 0.25)))
+    @test isequal_interval(tanpi(interval(1e300)), interval(0.0))
+end
+
+@testset "cotd where tand is undefined" begin
+    @test isequal_interval(cotd(interval(90.0)), interval(0.0))
+    @test isequal_interval(cotd(interval(-90.0)), interval(0.0))
+    @test isequal_interval(cotd(bareinterval(90.0)), bareinterval(0.0))
+    @test isempty_interval(cotd(interval(0.0)))
+end
+
+@testset "complex inverse functions on their cuts: a zero part is read as +0, as in Base" begin
+    inbox(r, b) = in_interval(real(r), real(b)) & in_interval(imag(r), imag(b))
+    for f ∈ (sqrt, log, asin, acos, atan, asinh, acosh, atanh, acot), t ∈ (-3.0, -2.0, -0.5, 0.5, 2.0, 3.0)
+        for z ∈ (complex(t, 0.0), complex(0.0, t))
+            @test inbox(f(big(z)), f(complex(interval(real(z)), interval(imag(z)))))
+        end
+    end
+    # a box reaching a cut from below contains the value on the cut, and is discontinuous
+    for (f, z) ∈ ((asin, complex(interval(2.0), interval(-1e-3, 0.0))), (atanh, complex(interval(2.0), interval(-1e-3, 0.0))),
+                  (acos, complex(interval(-2.0), interval(-1e-3, 0.0))), (asinh, complex(interval(-1e-3, 0.0), interval(-2.0))))
+        b = f(z)
+        @test inbox(f(big(sup(real(z))) + im*big(sup(imag(z)))), b) & inbox(f(big(inf(real(z))) + im*big(inf(imag(z)))), b)
+        @test decoration(real(b)) ≤ def
+    end
+    @test isequal_interval(asin(complex(interval(1//2), interval(0//1))), complex(asin(interval(0.5)), interval(0.0)))
+    @test decoration(real(atanh(complex(interval(0.5, 2.0), interval(0.0))))) == trv
+    @test isempty_interval(atanh(interval(1.0))) & isempty_interval(atanh(bareinterval(-1.0)))
+end
+
+@testset "atan with an exact operand keeps the guarantee" begin
+    @test isguaranteed(atan(interval(1, 2), exact(2.0))) & isguaranteed(atan(exact(2.0), interval(1, 2)))
+    @test !isguaranteed(atan(interval(1, 2), 2.0))
+end
+
+@testset "complex asec and acsc on their cut follow Base" begin
+    for f ∈ (asec, acsc), x ∈ (-0.5, 0.5, 0.25)
+        w, r = f(complex(x, 0.0)), f(complex(interval(x), interval(0)))
+        @test in_interval(real(w), real(r)) & in_interval(imag(w), imag(r))
+        s = f(complex(interval(x), interval(-1, 0)))
+        @test in_interval(real(w), real(s)) & in_interval(imag(w), imag(s))
     end
 end

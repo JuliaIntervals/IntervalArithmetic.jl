@@ -38,7 +38,8 @@ end
     parse(T<:BareInterval, str)
     parse(T<:Interval, str)
 
-Create an interval according to the IEEE Standard 1788-2015. In contrast with
+Create an interval according to the IEEE Standard 1788-2015 (function
+`textToInterval`, Sections 10.5.8 and 12.12.7). In contrast with
 constructors that do not use strings, this constructor guarantees that the
 returned interval tightly encloses the values described by the string, including
 numbers that have no exact float representation (e.g. 0.1).

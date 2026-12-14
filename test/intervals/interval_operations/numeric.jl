@@ -312,3 +312,28 @@ end
     @test mid(x) isa Rational{Int}
     @test radius(x) isa Rational{Int}
 end
+
+@testset "dist with mixed bound types" begin
+    # promoting the intervals first rounds their bounds outward, which can decrease the distance
+    @test dist(bareinterval(0.0, 1.0), bareinterval(1//3, 1//1)) ≥ 1//3
+    @test dist(interval(0.0, 1.0), interval(1//3, 1//1)) ≥ 1//3
+    @test dist(interval(0.1, 1.0), interval(1//10, 1//1)) ≥ abs(Rational{BigInt}(0.1) - 1//10)
+    @test dist(bareinterval(1.0, Inf), bareinterval(1//1, 1//0)) == 0
+    @test dist(bareinterval(-Inf, 1.0), bareinterval(1//1, 1//0)) == Inf
+    @test isnan(@test_logs dist(nai(), interval(1//1, 2//1)))
+    # a finite bound rounded to an infinity
+    @test dist(bareinterval(100000//1, 200000//1), bareinterval(Float16, 1, Inf)) == Inf
+    @test dist(bareinterval(-200000//1, 1//1), bareinterval(Float16, -Inf, 1)) == Inf
+    # bounds of the same type are not rounded
+    h = nextfloat(BigFloat(1; precision = 2000))
+    @test dist(bareinterval(h, nextfloat(h)), bareinterval(h, h)) == big(2.0)^-1999
+    @test dist(interval(1//3), interval(2//3)) == 1//3
+end
+
+@testset "mid keeps the bound type; empty boxes; mig of a box containing 0" begin
+    @test mid(interval(Rational{Int8}, 1//3, 1//2)) === Rational{Int8}(5//12)
+    m = mid(complex(emptyinterval(), interval(0, 1)))
+    @test isnan(real(m)) & isnan(imag(m))
+    @test mig(complex(interval(-1.0, 1.0), interval(-1.0, 1.0))) === 0.0
+    @test_throws ArgumentError typemin(Interval{Rational{BigInt}})
+end

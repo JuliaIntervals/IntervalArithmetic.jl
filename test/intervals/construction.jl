@@ -1,13 +1,14 @@
 using Test
 using IntervalArithmetic
 using IntervalArithmetic: NumTypes, promote_numtype, _unsafe_bareinterval, _round, __round,
-    __float, _unsafe_interval, setdecoration, atomic, _atomic
+    _unsafe_interval, setdecoration, atomic, _atomic
 using InteractiveUtils
 
 struct UnsupportedTestIrrational <: AbstractIrrational end
 
 @testset "NumTypes and promote_numtype" begin
-    @test NumTypes === Union{Rational,AbstractFloat}
+    @test NumTypes === Union{IntervalArithmetic.RatNumType,Float16,Float32,Float64,BigFloat}
+    @test !(Rational{UInt8} <: NumTypes) && !(Float32 <: IntervalArithmetic.RatNumType)
 
     @test promote_numtype(Float64, Float32) == Float64
     @test promote_numtype(BigFloat, Float64) == BigFloat
@@ -19,6 +20,17 @@ struct UnsupportedTestIrrational <: AbstractIrrational end
     @test promote_numtype(Irrational{:π}, Rational{Int32}) == Rational{Int64}
     @test promote_numtype(Rational{Int64}, Irrational{:π}) == Rational{Int64}
     @test promote_numtype(Irrational{:π}, Irrational{:ℯ}) == Float64
+    # unsigned rationals are replaced by signed ones holding their values
+    @test promote_numtype(Rational{UInt8}, Rational{UInt8}) == Rational{Int16}
+    @test promote_numtype(Rational{Bool}, Rational{Bool}) == Rational{Int8}
+    @test promote_numtype(Rational{Int}, UInt64) == Rational{Int128}
+    @test promote_numtype(Rational{Int8}, UInt8) == Rational{Int16}
+    @test promote_numtype(Rational{Int}, Rational{UInt128}) == Rational{BigInt}
+    @test promote_numtype(Rational{UInt8}, Irrational{:π}) == Rational{Int64}
+    @test promote_numtype(Float16, UInt128) == Float16
+    @test promote_numtype(UInt128, UInt128) == Float64
+    @test isequal_interval(interval(UInt8(0)//UInt8(1)), interval(0//1))
+    @test isequal_interval(interval(1//2) + UInt64(1), interval(3//2))
 end
 
 IntervalArithmetic.configure(numtype = Float32)
@@ -98,46 +110,115 @@ end
     @test _round(Float64, ℯ, RoundUp) == 2.7182818284590455
     @test _round(Float64, MathConstants.φ, RoundDown) == 1.6180339887498947
     @test _round(Float64, MathConstants.φ, RoundUp) == 1.618033988749895
+    @test setprecision(BigFloat, 2) do
+        bounds(interval(BigFloat, MathConstants.φ)) == (1.5, 2)
+    end
     @test _round(Float64, MathConstants.γ, RoundDown) == 0.5772156649015328
     @test _round(Float64, MathConstants.catalan, RoundDown) == 0.915965594177219
 
     @test_throws ArgumentError _round(Float64, UnsupportedTestIrrational(), RoundDown)
     @test_throws ArgumentError _round(Rational{Int}, UnsupportedTestIrrational(), RoundUp)
 
-    @test _round(Rational{Int64}, π, RoundDown) == 80143857//25510582
-    @test _round(Rational{Int64}, π, RoundUp) == 85563208//27235615
+    @test _round(Rational{Int64}, π, RoundDown) == 884279719003555//281474976710656 == 3.141592653589793
+    @test _round(Rational{Int64}, π, RoundUp) == 7074237752028441//2251799813685248 == 3.1415926535897936
 
     @test __round(Rational{Int}, 1//3, RoundDown) == __round(Rational{Int}, 1//3, RoundUp) == 1//3
 
-    @test __float(Int8) == Float16
-    @test __float(UInt8) == Float16
-    @test __float(Int16) == Float32
-    @test __float(UInt16) == Float32
-    @test __float(Int32) == Float64
-    @test __float(Int64) == Float64
+    # non-`Rational` values: exact if the value fits, otherwise enclosed by `q // 2^k`
+    for T ∈ (Int8, Int16, Int32, Int64, Int128, BigInt), x ∈ (0, 1, true, 0.0, -0.0, 1.0, big(1), big(1.0), 1f0, Float16(1))
+        @test __round(Rational{T}, x, RoundDown) == __round(Rational{T}, x, RoundUp) == x
+    end
+    for x ∈ (0.1, 0.1f0, Float16(0.1), big"0.1", 5e-324, floatmax(), 2^53 + 1, typemax(Int64), typemin(Int64), big(2)^70)
+        @test __round(Rational{BigInt}, x, RoundDown) == __round(Rational{BigInt}, x, RoundUp) == x
+    end
+    # a `BigFloat` more precise than the current precision, which `Rational{BigInt}(x)` rounds
+    for x ∈ (BigFloat(π; precision = 1000), BigFloat(-1//3; precision = 2000), BigFloat(big(2)^3000 // 3; precision = 600), BigFloat(1 // (3 * big(2)^3000); precision = 600))
+        q = setprecision(() -> Rational{BigInt}(x), BigFloat, precision(x))
+        @test __round(Rational{BigInt}, x, RoundDown) == __round(Rational{BigInt}, x, RoundUp) == q
+        @test __round(Rational{Int64}, x, RoundDown) < q < __round(Rational{Int64}, x, RoundUp)
+    end
+    @test __round(Rational{Int64}, 0.1, RoundDown) == __round(Rational{Int64}, 0.1, RoundUp) == 3602879701896397//36028797018963968
+    @test __round(Rational{Int64}, 2^53 + 1, RoundDown) == __round(Rational{Int64}, 2^53 + 1, RoundUp) == 2^53 + 1
+    @test __round(Rational{Int64}, typemax(Int64), RoundDown) == __round(Rational{Int64}, typemax(Int64), RoundUp) == typemax(Int64)
+    @test __round(Rational{Int64}, typemin(Int64), RoundDown) == __round(Rational{Int64}, typemin(Int64), RoundUp) == typemin(Int64)
+    @test (__round(Rational{Int8}, 0.3, RoundDown), __round(Rational{Int8}, 0.3, RoundUp)) == (19//64, 5//16)
+    @test (__round(Rational{Int8}, 0.3f0, RoundDown), __round(Rational{Int8}, 0.3f0, RoundUp)) == (19//64, 5//16)
+    @test (__round(Rational{Int8}, -0.3, RoundDown), __round(Rational{Int8}, -0.3, RoundUp)) == (-5//16, -19//64)
+    @test (__round(Rational{Int8}, 47.261965483981264, RoundDown), __round(Rational{Int8}, 47.261965483981264, RoundUp)) == (47//1, 48//1)
+    for x ∈ (1e-30, 5e-324, big"1e-25")
+        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//2^62)
+        @test (__round(Rational{Int64}, -x, RoundDown), __round(Rational{Int64}, -x, RoundUp)) == (-1//2^62, 0//1)
+    end
+    x = 1 // big(10)^30
+    @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//2^62)
+    for x ∈ (1e30, floatmax(), big(2)^70, big"1e400", Int128(2)^63 + 1)
+        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (typemax(Int64)//1, 1//0)
+        @test (__round(Rational{Int64}, -x, RoundDown), __round(Rational{Int64}, -x, RoundUp)) == (-1//0, typemin(Int64)//1)
+    end
+    @test (__round(Rational{Int8}, 128, RoundDown), __round(Rational{Int8}, 128, RoundUp)) == (127//1, 1//0)
+    @test (__round(Rational{Int8}, -128, RoundDown), __round(Rational{Int8}, -128, RoundUp)) == (-128//1, -128//1)
+    @test (__round(Rational{Int8}, -129, RoundDown), __round(Rational{Int8}, -129, RoundUp)) == (-1//0, -128//1)
+    for T ∈ (Int8, Int64, BigInt)
+        @test __round(Rational{T}, Inf, RoundDown) == __round(Rational{T}, Inf, RoundUp) == 1//0
+        @test __round(Rational{T}, -Inf, RoundDown) == __round(Rational{T}, -Inf32, RoundUp) == -1//0
+    end
+    @test_throws MethodError __round(Rational{Int8}, UnsupportedTestIrrational(), RoundDown)
+    # extreme exponents
+    for x ∈ (prevfloat(big(Inf)), BigFloat(3)^(10^6))
+        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (typemax(Int64)//1, 1//0)
+        @test (__round(Rational{Int8}, -x, RoundDown), __round(Rational{Int8}, -x, RoundUp)) == (-1//0, -128//1)
+    end
+    for x ∈ (nextfloat(big(0.0)), BigFloat(3)^(-10^6))
+        @test (__round(Rational{Int64}, x, RoundDown), __round(Rational{Int64}, x, RoundUp)) == (0//1, 1//2^62)
+        @test (__round(Rational{Int8}, -x, RoundDown), __round(Rational{Int8}, -x, RoundUp)) == (-1//64, 0//1)
+    end
+    @test __round(Rational{BigInt}, BigFloat(2)^(10^5), RoundUp) == big(2)^(10^5)
+    @test __round(Rational{BigInt}, BigFloat(2)^(-10^5), RoundDown) == 1 // big(2)^(10^5)
+    for x ∈ (prevfloat(big(Inf)), nextfloat(big(0.0)))
+        @test_throws ArgumentError __round(Rational{BigInt}, x, RoundDown)
+    end
+    # enclosure
+    for T ∈ (Int8, Int16, Int64, Int128), x ∈ Any[2.0^62, 2.0^63, -2.0^63, 2.0^64, 0.5, -0.5, 1.5, 2.0^-62, 2.0^-63, 2.0^-64, 5e-324,
+            127.5, -128.5, 255.0, 256.0, rand(Float64, 100)..., (rand(Float32, 100) .- 0.5f0)..., ldexp.(rand(100), rand(-70:70, 100))...]
+        for r ∈ (RoundDown, RoundUp)
+            q = __round(Rational{T}, x, r)
+            @test ifelse(r === RoundDown, q ≤ Rational{BigInt}(x), q ≥ Rational{BigInt}(x))
+        end
+    end
+    @test all(Iterators.filter(!isnan, reinterpret.(Float16, 0x0000:0xffff))) do x
+        return __round(Rational{Int8}, x, RoundDown) ≤ Rational{BigInt}(x) ≤ __round(Rational{Int8}, x, RoundUp)
+    end
 end
 
 @testset "bareinterval constructors" begin
     x = bareinterval(Rational{Int64}, 0.1)
-    @test (inf(x) == 1//10) & (sup(x) == 300239975158034//3002399751580339)
-    @test in_interval(0.1, x)
+    @test isthin(x) & in_interval(0.1, x) & !in_interval(1//10, x)
 
-    # src/intervals/construction.jl: the `rationalize`-based `__round` loses the enclosure for small integer types
     y = bareinterval(Rational{Int32}, 0.1)
-    @test (inf(y) == 1//10) & (sup(y) == 1//10)
-    @test !in_interval(0.1, y)
+    @test bounds(y) == (53687091//536870912, 107374183//1073741824)
+    @test in_interval(0.1, y)
     z = bareinterval(Rational{Int8}, 0.1)
-    @test (inf(z) == 1//10) & (sup(z) == 1//10)
+    @test bounds(z) == (3//32, 7//64)
+    @test in_interval(0.1, z)
 
+    @test bounds(bareinterval(Rational{Int8}, 1000)) == (127//1, 1//0)
+    @test bounds(bareinterval(Rational{Int64}, 1e-30)) == (0//1, 1//2^62)
+    @test bounds(bareinterval(Rational{Int8}, bareinterval(-1e10, 1e-10))) == (-1//0, 1//64)
+    @test bounds(bareinterval(Rational{Int8}, -Inf, 0.3)) == (-1//0, 5//16)
+    @test isempty_interval(convert(BareInterval{Rational{Int8}}, emptyinterval(BareInterval{Float64})))
+    @test isentire_interval(convert(BareInterval{Rational{Int8}}, entireinterval(BareInterval{Float64})))
+
+    p8 = bareinterval(Rational{Int8}, π)
+    @test bounds(p8) == (25//8, 51//16)
     p16 = bareinterval(Rational{Int16}, π)
-    @test (inf(p16) == 31218//9937) & (sup(p16) == 355//113)
+    @test bounds(p16) == (12867//4096, 3217//1024)
 
     a = bareinterval(1//1, π)
     @test typeof(a) == BareInterval{Rational{Int64}}
-    @test (inf(a) == 1//1) & (sup(a) == 85563208//27235615)
+    @test (inf(a) == 1//1) & (sup(a) == 7074237752028441//2251799813685248)
     b = bareinterval(Rational{Int32}, 1//1, π)
     @test typeof(b) == BareInterval{Rational{Int32}}
-    @test (inf(b) == 1//1) & (sup(b) == 85563208//27235615)
+    @test (inf(b) == 1//1) & (sup(b) == 843314857//268435456)
     c = bareinterval(1, π)
     @test typeof(c) == BareInterval{Float64}
     @test bounds(c) == (1.0, 3.1415926535897936)
@@ -249,8 +330,12 @@ end
     for T ∈ (Float16, Float32, Float64, BigFloat)
         @test typeof(interval(T, 1, 2)) == Interval{T}
     end
-    for T ∈ [InteractiveUtils.subtypes(Signed) ; InteractiveUtils.subtypes(Unsigned)]
+    for T ∈ InteractiveUtils.subtypes(Signed)
         @test typeof(interval(Rational{T}, 1, 2)) == Interval{Rational{T}}
+    end
+    # `typemin` of an unsigned type is finite, so it cannot stand for `-∞`
+    for T ∈ [InteractiveUtils.subtypes(Unsigned) ; Bool]
+        @test_throws MethodError interval(Rational{T}, 1, 2)
     end
     @test eltype(interval(1, 2)) == Interval{Float64}
     @test IntervalArithmetic.numtype(interval(1, 2)) == Float64
@@ -344,7 +429,7 @@ end
                 @test nextfloat(inf(interval(T, irr))) == sup(interval(T, irr))
             end
         end
-        for T ∈ [InteractiveUtils.subtypes(Signed) ; InteractiveUtils.subtypes(Unsigned)]
+        for T ∈ InteractiveUtils.subtypes(Signed)
             @test in_interval(irr, interval(Rational{T}, irr))
         end
     end
@@ -399,8 +484,24 @@ end
 
     z = interval(1//1, π)
     @test typeof(z) == Interval{Rational{Int64}}
-    @test (inf(z) == 1//1) & (sup(z) == 85563208//27235615)
+    @test (inf(z) == 1//1) & (sup(z) == 7074237752028441//2251799813685248)
     @test (decoration(z) == com) & isguaranteed(z)
+    for (T, x) ∈ ((Rational{Int64}, 1e-30), (Rational{Int8}, 0.3), (Rational{Int8}, 47.261965483981264), (Rational{Int64}, big"1e-25"), (Rational{Int64}, 2.946640075054494e-16))
+        v = interval(T, x)
+        @test in_interval(x, v) & !isthin(v) & (decoration(v) == com) & isguaranteed(v)
+    end
+    for (T, x) ∈ ((Rational{Int64}, 1e30), (Rational{Int8}, 1000), (Rational{Int64}, big(2)^70), (Rational{Int8}, -129))
+        v = interval(T, x)
+        @test in_interval(x, v) & isunbounded(v) & (decoration(v) == dac) & isguaranteed(v)
+    end
+    for (T, x) ∈ ((Rational{Int64}, typemax(Int64)), (Rational{Int64}, 2^53 + 1), (Rational{Int8}, -128), (Rational{Int64}, 0.1), (Rational{BigInt}, 0.1), (Rational{BigInt}, big"0.1"))
+        v = interval(T, x)
+        @test (inf(v) == sup(v) == x) & (decoration(v) == com) & isguaranteed(v)
+    end
+    v = convert(Interval{Rational{Int8}}, interval(0.1, 0.3))
+    @test (bounds(v) == (3//32, 5//16)) & issubset_interval(interval(Rational{BigInt}, 0.1, 0.3), interval(Rational{BigInt}, v))
+    v = interval(Rational{Int64}, 0.3, 0.01; format = :midpoint)
+    @test in_interval(big(0.3) - big(0.01), v) & in_interval(big(0.3) + big(0.01), v)
     w = interval(1, π)
     @test typeof(w) == Interval{Float64}
     @test bounds(w) == (1.0, 3.1415926535897936)
@@ -522,6 +623,16 @@ end
     @test isguaranteed(convert(Complex{Interval{Float64}}, π))
     @test isguaranteed(convert(Interval{Float64}, complex(interval(1), interval(0))))
     @test_throws DomainError convert(Interval{Float64}, complex(interval(1), interval(2)))
+    # box rule: a NaI or empty component makes the box NaI or empty
+    @test isnai(convert(Interval{Float64}, complex(interval(1), nai(interval(1)))))
+    @test isempty_interval(convert(Interval{Float64}, complex(interval(1), emptyinterval())))
+    @test interval(exact(1//3)) isa Interval{Rational{Int}}
+    @test !isguaranteed(convert(Interval{Float64}, complex(interval(1.0), interval(0.1) - 0.1)))
+    @test decoration(convert(Interval{Float64}, complex(interval(1.0), interval(0, 0, trv)))) == trv
+    @test !isguaranteed(Interval{Float64}(complex(interval(1.0), interval(0.1) - 0.1)))
+    @test decoration(Interval(complex(interval(1.0), interval(0, 0, trv)))) == trv
+    w = interval(1.0, complex(interval(0.5), interval(0.1) - 0.1); format = :midpoint)
+    @test isequal_interval(w, interval(0.5, 1.5)) & !isguaranteed(w)
 end
 
 @testset "Rounding of rationals" begin
@@ -543,16 +654,15 @@ end
     @test _round(Float64, 1//3, RoundNearest) === 1/3
     @test _round(Float64, big(1) // big(3)^50, RoundNearest) === Float64(big(1) // big(3)^50)
 
-    # `Rational` bound types: exact if the value fits, otherwise the closest rationals around it
+    # `Rational` bound types: exact if the value fits, otherwise enclosed
     @test bounds(interval(Rational{Int8}, 22//7)) == (22//7, 22//7)
     @test bounds(interval(Rational{Int8}, -128//1)) == (-128//1, -128//1)
-    @test bounds(interval(Rational{Int8}, 1//1000)) == (0//1, 1//127)
-    @test bounds(interval(Rational{Int8}, -1//1000)) == (-1//127, 0//1)
-    @test bounds(interval(Rational{Int8}, 355//113)) == (113//36, 22//7)
+    @test bounds(interval(Rational{Int8}, 1//1000)) == (0//1, 1//64)
+    @test bounds(interval(Rational{Int8}, -1//1000)) == (-1//64, 0//1)
+    @test bounds(interval(Rational{Int8}, 355//113)) == (25//8, 51//16)
     @test bounds(interval(Rational{Int8}, 1000//1)) == (127//1, 1//0)
     @test bounds(interval(Rational{Int8}, -129//1)) == (-1//0, -128//1)
-    @test bounds(interval(Rational{Int8}, -1537//1527)) == (-128//127, -1//1)
-    @test_throws ArgumentError interval(Rational{UInt8}, -1//2)
+    @test bounds(interval(Rational{Int8}, -1537//1527)) == (-33//32, -1//1)
     @test bounds(interval(Rational{Int64}, big(10)^30 // 1)) == (typemax(Int64)//1, 1//0)
     @test bounds(interval(Rational{BigInt}, 1//3)) == (1//3, 1//3)
 end
@@ -576,7 +686,7 @@ end
     @test bounds(atomic(Float64, big"0.1")) == (0.09999999999999999, 0.1)
     @test isequal_interval(atomic(0.1), atomic(Float64, 0.1))
     @test bounds(atomic(Float64, 1//3)) == (0.3333333333333333, 0.33333333333333337)
-    @test bounds(atomic(Rational{Int64}, 1e-30)) == (0//1, 1//typemax(Int64))
+    @test bounds(atomic(Rational{Int64}, 1e-30)) == (0//1, 1//2^62)
     x = big(2.0)^10_000_000
     @test isnai(@test_logs (:warn, r"exponent larger than 10\^6") atomic(BigFloat, x))
     @test isnai(@test_logs (:warn, r"parsing error") atomic(Float64, NaN))

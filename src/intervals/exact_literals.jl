@@ -57,7 +57,8 @@ julia> [exact(1), interval(2)]
 struct ExactReal{T<:Real} <: Real
     value :: T
 
-    global exact(value::T) where {T<:Real} = new{T}(value)
+    global exact(value::T) where {T<:Union{Integer,Rational,Float16,Float32,Float64,BigFloat,AbstractIrrational}} =
+        isfinite(value) ? new{T}(value) : throw(DomainError(value, "only a finite number can be exact"))
 end
 
 """
@@ -72,6 +73,7 @@ exact(x::Complex) = complex(exact(real(x)), exact(imag(x)))
 exact(x::AbstractArray) = exact.(x)
 
 exact(x::ExactReal) = x # avoid nested `ExactReal`
+exact(::Union{BareInterval,Interval}) = throw(ArgumentError("an interval cannot be exact"))
 
 _value(x::ExactReal) = x.value # hook for interval constructor
 
@@ -94,6 +96,11 @@ Base.one(::Type{Complex{ExactReal{T}}}) where {T<:Real} = complex(one(ExactReal{
 Base.one(::Complex{ExactReal{T}}) where {T<:Real} = one(Complex{ExactReal{T}})
 
 Base.hash(x::ExactReal, h::UInt) = hash(x.value, h)
+numtype(::Type{ExactReal{T}}) where {T<:Real} = numtype(T)
+
+Base.isequal(x::ExactReal, y::ExactReal) = isequal(x.value, y.value)
+# Base's `==` is `===`, false for equal `BigInt`, `BigFloat` or `0.0` and `-0.0`
+Base.:(==)(x::ExactReal, y::ExactReal) = _eq(x.value, y.value)
 
 Base.isfinite(x::ExactReal) = isfinite(x.value)
 Base.isinteger(x::ExactReal) = isinteger(x.value)
@@ -179,20 +186,23 @@ _str_repr(x::ExactReal{T}) where {T<:AbstractFloat} =
 
 # always exact
 
-Base.://(x::ExactReal{<:Union{Integer,Rational}}, y::ExactReal{<:Union{Integer,Rational}}) = exact(x.value // y.value)
-Base.://(x::ExactReal{<:Union{Integer,Rational}}, y::Union{Integer,Rational}) = x.value // y
-Base.://(x::Union{Integer,Rational}, y::ExactReal{<:Union{Integer,Rational}}) = x // y.value
+Base.://(x::ExactReal{<:Union{Integer,Rational}}, y::ExactReal{<:Union{Integer,Rational}}) = _exact_rdiv(x, y)
+Base.://(x::ExactReal{<:Union{Integer,Rational}}, y::Union{Integer,Rational}) = _rational_div(x.value, y)
+Base.://(x::Union{Integer,Rational}, y::ExactReal{<:Union{Integer,Rational}}) = _rational_div(x, y.value)
 
 Base.:-(x::ExactReal{<:Union{Float16,Float32,Float64,BigFloat}}) = exact(_fexact(-, x.value))
 Base.:-(x::ExactReal{<:Rational}) = exact(-x.value)
 Base.:-(x::ExactReal{<:Integer}) = exact(Base.checked_neg(x.value))
 
-Base.:*(x::ExactReal, y::ExactReal{Bool}) = exact(x.value * y.value)
-Base.:*(x::ExactReal{Bool}, y::ExactReal) = exact(x.value * y.value)
+# `x * true` is `x`; `x * false` may not be exact, e.g. for an irrational `x`
+Base.:*(x::ExactReal, y::ExactReal{Bool}) = y.value ? x : x.value * y.value
+Base.:*(x::ExactReal{Bool}, y::ExactReal) = y * x
+Base.:*(x::ExactReal{<:AbstractFloat}, y::ExactReal{Bool}) = y.value ? x : exact(x.value * zero(x.value))
+Base.:*(x::ExactReal{Bool}, y::ExactReal{<:AbstractFloat}) = y * x
 Base.:/(x::ExactReal{<:AbstractFloat}, y::ExactReal{Bool}) = y.value ? x : x.value / y.value
 
 for T ∈ (:Rational, :Integer)
-    @eval Base.:^(x::ExactReal{<:$T}, y::ExactReal{<:Integer}) = exact(_exact_pow(x.value, y.value))
+    @eval Base.:^(x::ExactReal{<:$T}, y::ExactReal{<:Integer}) = (r = _exact_pow(x.value, y.value); isfinite(r) ? exact(r) : r)
     for S ∈ (:Rational, :Integer)
         @eval begin
             Base.:+(x::ExactReal{<:$T}, y::ExactReal{<:$S}) = exact(_exact_add(x.value, y.value))
@@ -201,10 +211,15 @@ for T ∈ (:Rational, :Integer)
         end
     end
 end
-Base.:/(x::ExactReal{<:Rational}, y::ExactReal{<:Rational}) = exact(x.value / y.value)
-Base.:/(x::ExactReal{<:Rational}, y::ExactReal{<:Integer}) = exact(x.value / y.value)
-Base.:/(x::ExactReal{<:Integer}, y::ExactReal{<:Rational}) = exact(x.value / y.value)
+Base.:/(x::ExactReal{<:Rational}, y::ExactReal{<:Rational}) = _exact_rdiv(x, y)
+Base.:/(x::ExactReal{<:Rational}, y::ExactReal{<:Integer}) = _exact_rdiv(x, y)
+Base.:/(x::ExactReal{<:Integer}, y::ExactReal{<:Rational}) = _exact_rdiv(x, y)
 Base.:/(x::ExactReal{<:Integer}, y::ExactReal{<:Integer}) = _exact_div(x, y)
+# not exact, as with promotion
+Base.:/(x::ExactReal{<:Rational}, y::Union{Integer,Rational}) = _rational_div(x.value, y)
+Base.:/(x::ExactReal{<:Integer}, y::Rational) = _rational_div(x.value, y)
+Base.:/(x::Union{Integer,Rational}, y::ExactReal{<:Rational}) = _rational_div(x, y.value)
+Base.:/(x::Rational, y::ExactReal{<:Integer}) = _rational_div(x, y.value)
 function _exact_div(x::ExactReal{T}, y::ExactReal{S}) where {T<:Integer,S<:Integer}
     r = x.value / y.value
     r isa BigFloat && return r # the exactness of a `BigFloat` quotient is not checked
@@ -215,13 +230,17 @@ end
 
 #- needed to resolve method ambiguities (since `Bool <: Integer`)
 Base.:*(x::ExactReal{Bool}, y::ExactReal{Bool}) = exact(x.value * y.value)
-for T ∈ (:Rational, :Integer)
-    @eval begin
-        Base.:*(x::ExactReal{<:$T}, y::ExactReal{Bool}) = exact(x.value * y.value)
-        Base.:*(x::ExactReal{Bool}, y::ExactReal{<:$T}) = exact(x.value * y.value)
-    end
-end
+Base.:*(x::ExactReal{<:Integer}, y::ExactReal{Bool}) = exact(x.value * y.value)
+Base.:*(x::ExactReal{Bool}, y::ExactReal{<:Integer}) = exact(x.value * y.value)
+Base.:*(x::ExactReal{<:Rational}, y::ExactReal{Bool}) = exact(x.value * y.value)
+Base.:*(x::ExactReal{Bool}, y::ExactReal{<:Rational}) = y * x
 #-
+
+function _exact_rdiv(x::ExactReal, y::ExactReal)
+    r = _rational_div(x.value, y.value)
+    iszero(y.value) && return r
+    return exact(r)
+end
 
 _exact_add(x::Union{Rational,Integer}, y::Union{Rational,Integer}) = x + y
 _exact_add(x::Integer, y::Integer) = Base.checked_add(x, y)
@@ -232,12 +251,33 @@ _exact_sub(x::Integer, y::Integer) = Base.checked_sub(x, y)
 _exact_mul(x::Union{Rational,Integer}, y::Union{Rational,Integer}) = x * y
 _exact_mul(x::Integer, y::Integer) = Base.checked_mul(x, y)
 
-_exact_pow(x::Rational, y::Integer) = x ^ y
-if VERSION ≥ v"1.11"
-    _exact_pow(x::Integer, y::Integer) = Base.checked_pow(x, y)
-else
-    _exact_pow(x::Integer, y::Integer) = Integer(Rational(x)^y)
+_exact_pow(x::Rational, y::Integer) = _rational_pow(x, y)
+function _exact_pow(x::Integer, y::Integer)
+    # `Base.checked_pow` gives `typemax(UInt) ^ -1 == typemax(UInt)`
+    if y < 0
+        isone(x) && return x
+        x == -1 && return isodd(y) ? x : one(x)
+        throw(DomainError(y, "an integer other than 1 and -1 cannot be raised exactly to a negative power"))
+    end
+    return VERSION ≥ v"1.11" ? Base.checked_pow(x, y) : Integer(Rational(x)^y)
 end
+
+# Base's fallbacks use `ifelse`, which computes `-x` even when unused and may overflow
+
+Base.abs(x::ExactReal) = x < 0 ? -x : x
+Base.flipsign(x::ExactReal, y::ExactReal) = y < 0 ? -x : x
+Base.copysign(x::ExactReal, y::ExactReal) = (x < 0) == (y < 0) ? x : -x
+
+# Base's fallbacks would keep the label of a result selected by a plain number
+
+for f ∈ (:flipsign, :copysign)
+    @eval Base.$f(x::ExactReal, y::Real) = $f(x.value, y)
+end
+for f ∈ (:nextpow, :prevpow)
+    @eval Base.$f(a::ExactReal, x::Real) = $f(a.value, x)
+end
+Base.flipsign(x::Complex{<:ExactReal}, y::Real) = complex(flipsign(real(x), y), flipsign(imag(x), y))
+
 
 Base.literal_pow(::typeof(^), x::ExactReal, ::Val{p}) where {p} =
     x ^ exact(p)
@@ -254,22 +294,19 @@ Base.:/(x::ExactReal, y::ExactReal) = x.value / y.value
 
 # basic operations with `BareInterval` and `ExactReal`
 
-for f ∈ (:+, :-, :*, :/, :\, :^)
+for f ∈ (:+, :-, :*, :/, :\) # `^` in arithmetic/power.jl
     @eval Base.$f(x::BareInterval, y::ExactReal) = $f(promote(x, y)...)
     @eval Base.$f(x::ExactReal, y::BareInterval) = $f(promote(x, y)...)
 end
 
-# These specializations improve efficiency, but always agree precisely with
-# the promoting fallbacks above. Several circumstances fall back to promotion: a
-# non-finite point (whose thin interval is not even valid), an unbounded interval
-# times a point (`0 * ∞` is flavor dependent), and division by zero (likewise).
-# The type parameter is bounded so that these methods are more specific than the
-# generic `Base.$f(::ExactReal, ::BareInterval)`, whose own parameters are bounded
-# by `Real` and `NumTypes`.
+# These specializations improve efficiency, but always agree precisely with the
+# promoting fallbacks above, which handle an unbounded interval times a point (`0 * ∞`
+# is flavor dependent) and division by zero (likewise). The type parameter is bounded
+# so that these methods are more specific than the generic fallbacks, whose own
+# parameters are bounded by `Real` and `NumTypes`.
 
 function Base.:+(x::BareInterval{T}, y::ExactReal{T}) where {T<:NumTypes}
     v = y.value
-    isfinite(v) || return +(promote(x, y)...)
     isempty_interval(x) && return x
     return @round(T, inf(x) + v, sup(x) + v)
 end
@@ -277,14 +314,12 @@ Base.:+(x::ExactReal{T}, y::BareInterval{T}) where {T<:NumTypes} = y + x
 
 function Base.:-(x::BareInterval{T}, y::ExactReal{T}) where {T<:NumTypes}
     v = y.value
-    isfinite(v) || return -(promote(x, y)...)
     isempty_interval(x) && return x
     return @round(T, inf(x) - v, sup(x) - v)
 end
 
 function Base.:-(x::ExactReal{T}, y::BareInterval{T}) where {T<:NumTypes}
     v = x.value
-    isfinite(v) || return -(promote(x, y)...)
     isempty_interval(y) && return y
     return @round(T, v - sup(y), v - inf(y))
 end
@@ -292,7 +327,7 @@ end
 function Base.:*(x::BareInterval{T}, y::ExactReal{T}) where {T<:NumTypes}
     v = y.value
     isempty_interval(x) && return x # `isbounded` is true for the empty interval
-    (isfinite(v) & isbounded(x)) || return *(promote(x, y)...)
+    isbounded(x) || return *(promote(x, y)...)
     signbit(v) && return @round(T, v * sup(x), v * inf(x))
     return @round(T, v * inf(x), v * sup(x))
 end
@@ -301,7 +336,7 @@ Base.:*(x::ExactReal{T}, y::BareInterval{T}) where {T<:NumTypes} = y * x
 function Base.:/(x::BareInterval{T}, y::ExactReal{T}) where {T<:NumTypes}
     v = y.value
     isempty_interval(x) && return x
-    (isfinite(v) & !iszero(v)) || return /(promote(x, y)...)
+    iszero(v) && return /(promote(x, y)...)
     signbit(v) && return @round(T, sup(x) / v, inf(x) / v)
     return @round(T, inf(x) / v, sup(x) / v)
 end
@@ -316,7 +351,7 @@ Base.:\(x::ExactReal{T}, y::BareInterval{T}) where {T<:NumTypes} = y / x
 Determine if the display of `x` up to 2000 decimals is equal to the bitwise
 value of `x`. This is famously not true for the float displayed as `0.1`.
 """
-has_exact_display(x::Real) = string(x) == _str_repr(exact(x))
+has_exact_display(x::Real) = !isfinite(x) || string(x) == _str_repr(exact(x)) # `Inf` and `NaN` display as themselves
 
 #
 
@@ -376,6 +411,7 @@ macro exact(expr)
         return x
     end
 
+    # functions are spliced so that the expansion does not depend on the caller's bindings
     exact_expr = prewalk(exact_expr) do x
         if @capture(x, im)
             return exact(im)
@@ -383,29 +419,34 @@ macro exact(expr)
 
         if @capture(x, a_ + im) || @capture(x, im + a_)
             if a isa ExactReal
-                return :(complex($a, exact(one($a.value))))
+                return :($complex($a, $one($a)))
             end
         end
         if @capture(x, a_ - im) || @capture(x, -im + a_)
             if a isa ExactReal
-                return :(complex($a, exact(-one($a.value))))
+                return :($complex($a, $(-)($one($a))))
             end
         end
 
         if @capture(x, b_ * im) || @capture(x, im * b_)
             if b isa ExactReal
-                return :(complex(exact(zero($b.value)), $b))
+                return :($complex($zero($b), $b))
             end
         end
 
         if @capture(x, a_ + b_ * im) || @capture(x, a_ + im * b_) || @capture(x, b_ * im + a_) || @capture(x, im * b_ + a_)
             if a isa ExactReal && b isa ExactReal
-                return :(complex($a, $b))
+                return :($complex($a, $b))
             end
         end
-        if @capture(x, a_ - b_ * im) || @capture(x, a_ - im * b_) || @capture(x, b_ * im - a_) || @capture(x, im * b_ - a_)
+        if @capture(x, a_ - b_ * im) || @capture(x, a_ - im * b_)
             if a isa ExactReal && b isa ExactReal
-                return :(complex($a, -$b))
+                return :($complex($a, $(-)($b)))
+            end
+        end
+        if @capture(x, b_ * im - a_) || @capture(x, im * b_ - a_)
+            if a isa ExactReal && b isa ExactReal
+                return :($complex($(-)($a), $b))
             end
         end
 

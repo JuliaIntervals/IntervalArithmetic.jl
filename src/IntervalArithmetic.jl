@@ -57,6 +57,7 @@ using MacroTools: MacroTools, prewalk, postwalk, @capture
 #
 
 include("intervals/intervals.jl")
+VERSION < v"1.11" && include("julia_1_10.jl")
 # convenient alias
 const RealOrComplexI{T} = Union{Interval{T},Complex{Interval{T}}}
 const ComplexI{T} = Complex{Interval{T}}
@@ -354,19 +355,17 @@ Random.rand(rng::Random.AbstractRNG, ::Random.SamplerType{Interval{T}}) where {T
 
 sample(x::Interval) = sample(Random.default_rng(), x)
 
-function sample(rng::Random.AbstractRNG, x::Interval{T}) where {T<:AbstractFloat}
+function sample(rng::Random.AbstractRNG, x::Interval{T}) where {T<:FloatNumType}
     lo, hi = bounds(x)
     β = rand(rng, T)
-    lo = ifelse(lo == typemin(T), _value_min(T), lo)
-    hi = ifelse(hi == typemax(T), _value_max(T), hi)
+    lo = ifelse(lo == typemin(T), _finitemin(T), lo)
+    hi = ifelse(hi == typemax(T), _finitemax(T), hi)
     val = convert(T, (1 - β) * lo + β * hi)
     val = ifelse(val < lo, lo, val)
     val = ifelse(val > hi, hi, val)
     return val
 end
 
-_value_min(::Type{T}) where {T<:AbstractFloat} = floatmin(T)
-_value_max(::Type{T}) where {T<:AbstractFloat} = floatmax(T)
 
     export sample
 

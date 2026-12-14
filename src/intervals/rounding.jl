@@ -51,7 +51,7 @@ end
 
 _fexact(::typeof(ldexp), x::AbstractFloat, n::Integer) = ldexp(x, n)
 
-_fexact(::typeof(ldexp), x::Rational, n::Integer) = x * (2//1)^n
+_fexact(::typeof(ldexp), x::RatNumType, n::Integer) = x * (2//1)^n
 
 function _fexact(::typeof(ldexp), x::BigFloat, n::Integer)
     z = BigFloat(; precision = precision(x))
@@ -71,9 +71,9 @@ for (f, fname) ∈ ((:+, :add), (:-, :sub), (:*, :mul), (:/, :div))
     mpfr_f = Symbol(:mpfr_, fname)
 
     @eval begin
-        _fround(::typeof($f), ::IntervalRounding, x::T, y::T, ::RoundingMode) where {T<:Rational} = $f(x, y) # exact operation
+        _fround(::typeof($f), ::IntervalRounding, x::T, y::T, ::RoundingMode) where {T<:RatNumType} = $(f === :/ ? :_rational_div : f)(x, y) # exact operation
 
-        function _fround(::typeof($f), ::Union{IntervalRounding{:correct},IntervalRounding{:ulp}}, x::T, y::T, r::RoundingMode) where {T<:AbstractFloat}
+        function _fround(::typeof($f), ::Union{IntervalRounding{:correct},IntervalRounding{:ulp}}, x::T, y::T, r::RoundingMode) where {T<:FloatNumType}
             prec = max(precision(x), precision(y))
             bigx = BigFloat(x; precision = prec)
             bigy = BigFloat(y; precision = prec)
@@ -99,17 +99,17 @@ for (f, fname) ∈ ((:+, :add), (:-, :sub), (:*, :mul), (:/, :div))
         _fround(::typeof($f), ::IntervalRounding{:ulp}, x::Float64, y::Float64, ::RoundingMode{:Down}) = prevfloat($f(x, y))
         _fround(::typeof($f), ::IntervalRounding{:ulp}, x::Float64, y::Float64, ::RoundingMode{:Up}) = nextfloat($f(x, y))
 
-        _fround(::typeof($f), ::IntervalRounding{:none}, x::T, y::T, ::RoundingMode) where {T<:AbstractFloat} = $f(x, y)
+        _fround(::typeof($f), ::IntervalRounding{:none}, x::T, y::T, ::RoundingMode) where {T<:FloatNumType} = $f(x, y)
     end
 end
 
-_fround(::typeof(inv), ::IntervalRounding, x::Rational, ::RoundingMode) = inv(x) # exact operation
+_fround(::typeof(inv), ::IntervalRounding, x::RatNumType, ::RoundingMode) = inv(x) # exact operation
 
 _fround(::typeof(inv), ::IntervalRounding, x::AbstractFloat, r::RoundingMode) = _fround(/, one(x), x, r)
 
-_fround(::typeof(inv), ::IntervalRounding{:none}, x::T, ::RoundingMode) where {T<:AbstractFloat} = inv(x)
+_fround(::typeof(inv), ::IntervalRounding{:none}, x::T, ::RoundingMode) where {T<:FloatNumType} = inv(x)
 
-function _fround(::typeof(sqrt), ::Union{IntervalRounding{:correct},IntervalRounding{:ulp}}, x::T, r::RoundingMode) where {T<:AbstractFloat}
+function _fround(::typeof(sqrt), ::Union{IntervalRounding{:correct},IntervalRounding{:ulp}}, x::T, r::RoundingMode) where {T<:FloatNumType}
     prec = precision(x)
     bigx = BigFloat(x; precision = prec)
     bigz = BigFloat(; precision = prec)
@@ -189,14 +189,16 @@ for f ∈ (:cbrt, :exp, :exp2, :exp10, :expm1, # exponential
 
     # if CRlibm has no routine, dispatch falls back to the shared `:correct` methods above
     if f ∈ CRlibm.functions
-        @eval _fround(::typeof($f), ::IntervalRounding{:correct}, x::Float16, r::RoundingMode) = Float16(_fround($f, Float64(x), r), r)
+        @eval _fround(::typeof($f), ir::IntervalRounding{:correct}, x::Float16, r::RoundingMode) = Float16(_fround($f, ir, Float64(x), r), r)
         @eval _fround(::typeof($f), ::IntervalRounding{:correct}, x::Union{Float32,Float64}, r::RoundingMode) = CRlibm.$f(x, r)
     end
 
-    # if CoreMath has no routine, dispatch falls back to the shared `:correct` methods above
+    # if CoreMath has no routine, dispatch falls back to the shared `:correct` methods above;
+    # CoreMath has no `Float16` routines
     if f ∈ CoreMath.univariate_functions
-        @eval _fround(::typeof($f), ::IntervalRounding{:ulp}, x::Union{Float16,Float32,Float64}, ::RoundingMode{:Down}) = prevfloat(CoreMath.$coremath_f(x))
-        @eval _fround(::typeof($f), ::IntervalRounding{:ulp}, x::Union{Float16,Float32,Float64}, ::RoundingMode{:Up}) = nextfloat(CoreMath.$coremath_f(x))
+        @eval _fround(::typeof($f), ir::IntervalRounding{:ulp}, x::Float16, r::RoundingMode) = Float16(_fround($f, ir, Float32(x), r), r)
+        @eval _fround(::typeof($f), ::IntervalRounding{:ulp}, x::Union{Float32,Float64}, ::RoundingMode{:Down}) = prevfloat(CoreMath.$coremath_f(x))
+        @eval _fround(::typeof($f), ::IntervalRounding{:ulp}, x::Union{Float32,Float64}, ::RoundingMode{:Up}) = nextfloat(CoreMath.$coremath_f(x))
     end
 
     @eval _fround(::typeof($f), ::IntervalRounding{:none}, x::AbstractFloat, ::RoundingMode) = $f(x)
@@ -204,10 +206,39 @@ end
 
 # 2-argument functions
 
-_fround(::typeof(^), ::IntervalRounding, x::Rational, n::Integer, ::RoundingMode) = ^(x, n) # exact operation
+_fround(::typeof(^), ::IntervalRounding, x::RatNumType, n::Integer, ::RoundingMode) = _rational_pow(x, n) # exact operation
 
-_fround(::typeof(^), ir::IntervalRounding, x::AbstractFloat, n::Integer, r::RoundingMode) =
-    _fround(^, ir, promote(x, n)..., r)
+# `n` is not converted to the type of `x`, which may round it
+
+function _fround(::typeof(^), ::Union{IntervalRounding{:correct},IntervalRounding{:ulp}}, x::AbstractFloat, n::Integer, r::RoundingMode)
+    prec = precision(x)
+    bigx = BigFloat(x; precision = prec)
+    bigz = BigFloat(; precision = prec)
+    if typemin(Clong) ≤ n ≤ typemax(Clong)
+        @ccall Base.MPFR.libmpfr.mpfr_pow_si(
+            bigz::Ref{BigFloat},
+            bigx::Ref{BigFloat},
+            n::Clong,
+            r::Base.MPFR.MPFRRoundingMode
+        )::Int32
+    else
+        @ccall Base.MPFR.libmpfr.mpfr_pow_z(
+            bigz::Ref{BigFloat},
+            bigx::Ref{BigFloat},
+            BigInt(n)::Ref{BigInt},
+            r::Base.MPFR.MPFRRoundingMode
+        )::Int32
+    end
+    return bigz
+end
+
+function _fround(::typeof(^), ir::IntervalRounding{:ulp}, x::T, n::Integer, r::RoundingMode) where {T<:Union{Float32,Float64}}
+    y = T(n)
+    y == n && return _fround(^, ir, x, y, r)
+    return T(_fround(^, IntervalRounding{:correct}(), x, n, r), r)
+end
+
+_fround(::typeof(^), ::IntervalRounding{:none}, x::AbstractFloat, n::Integer, ::RoundingMode) = x^n
 
 for (f, fname) ∈ ((:^, :pow), (:atan, :atan2))
 
@@ -215,7 +246,7 @@ for (f, fname) ∈ ((:^, :pow), (:atan, :atan2))
     coremath_f = Symbol(:cr_, fname)
 
     @eval begin
-        function _fround(::typeof($f), ::Union{IntervalRounding{:correct},IntervalRounding{:ulp}}, x::T, y::T, r::RoundingMode) where {T<:AbstractFloat}
+        function _fround(::typeof($f), ::Union{IntervalRounding{:correct},IntervalRounding{:ulp}}, x::T, y::T, r::RoundingMode) where {T<:FloatNumType}
             prec = max(precision(x), precision(y))
             bigx = BigFloat(x; precision = prec)
             bigy = BigFloat(y; precision = prec)
@@ -229,10 +260,12 @@ for (f, fname) ∈ ((:^, :pow), (:atan, :atan2))
             return bigz
         end
 
-        _fround(::typeof($f), ::IntervalRounding{:ulp}, x::T, y::T, ::RoundingMode{:Down}) where {T<:Union{Float16,Float32,Float64}} = prevfloat(CoreMath.$coremath_f(x, y))
-        _fround(::typeof($f), ::IntervalRounding{:ulp}, x::T, y::T, ::RoundingMode{:Up}) where {T<:Union{Float16,Float32,Float64}} = nextfloat(CoreMath.$coremath_f(x, y))
+        _fround(::typeof($f), ir::IntervalRounding{:ulp}, x::Float16, y::Float16, r::RoundingMode) =
+            Float16(_fround($f, ir, Float32(x), Float32(y), r), r)
+        _fround(::typeof($f), ::IntervalRounding{:ulp}, x::T, y::T, ::RoundingMode{:Down}) where {T<:Union{Float32,Float64}} = prevfloat(CoreMath.$coremath_f(x, y))
+        _fround(::typeof($f), ::IntervalRounding{:ulp}, x::T, y::T, ::RoundingMode{:Up}) where {T<:Union{Float32,Float64}} = nextfloat(CoreMath.$coremath_f(x, y))
 
-        _fround(::typeof($f), ::IntervalRounding{:none}, x::T, y::T, ::RoundingMode) where {T<:AbstractFloat} = $f(x, y)
+        _fround(::typeof($f), ::IntervalRounding{:none}, x::T, y::T, ::RoundingMode) where {T<:FloatNumType} = $f(x, y)
     end
 end
 

@@ -13,7 +13,7 @@ emptyinterval(::Type{BareInterval{T}}) where {T<:NumTypes} = _unsafe_bareinterva
 emptyinterval(::BareInterval{T}) where {T<:NumTypes} = emptyinterval(BareInterval{T})
 
 emptyinterval(::Type{Interval{T}}) where {T<:NumTypes} = _unsafe_interval(emptyinterval(BareInterval{T}), trv, true)
-emptyinterval(x::Interval{T}) where {T} = _unsafe_interval(emptyinterval(BareInterval{T}), trv, isguaranteed(x))
+emptyinterval(x::Interval{T}) where {T<:NumTypes} = _unsafe_interval(emptyinterval(BareInterval{T}), trv, isguaranteed(x))
 
 emptyinterval(::Type{Complex{T}}) where {T<:Interval} = complex(emptyinterval(T), emptyinterval(T))
 emptyinterval(x::Complex{<:Interval}) = complex(emptyinterval(real(x)), emptyinterval(imag(x)))
@@ -42,7 +42,7 @@ entireinterval(::Type{BareInterval{T}}) where {T<:NumTypes} = _unsafe_bareinterv
 entireinterval(::BareInterval{T}) where {T<:NumTypes} = entireinterval(BareInterval{T})
 
 entireinterval(::Type{Interval{T}}) where {T<:NumTypes} = _unsafe_interval(entireinterval(BareInterval{T}), dac, true)
-entireinterval(x::Interval{T}) where {T} = _unsafe_interval(entireinterval(BareInterval{T}), dac, isguaranteed(x))
+entireinterval(x::Interval{T}) where {T<:NumTypes} = _unsafe_interval(entireinterval(BareInterval{T}), dac, isguaranteed(x))
 
 entireinterval(::Type{Complex{T}}) where {T<:Interval} = complex(entireinterval(T), entireinterval(T))
 entireinterval(x::Complex{<:Interval}) = complex(entireinterval(real(x)), entireinterval(imag(x)))
@@ -59,9 +59,11 @@ entireinterval() = entireinterval(Interval{default_numtype()})
     nai(T=[default_numtype()])
 
 Create an NaI (Not an Interval).
+
+This function is not part of the IEEE Standard 1788-2015, but it follows the rules of the standard.
 """
 nai(::Type{Interval{T}}) where {T<:NumTypes} = _unsafe_interval(emptyinterval(BareInterval{T}), ill, true)
-nai(x::Interval{T}) where {T} = _unsafe_interval(emptyinterval(BareInterval{T}), ill, isguaranteed(x))
+nai(x::Interval{T}) where {T<:NumTypes} = _unsafe_interval(emptyinterval(BareInterval{T}), ill, isguaranteed(x))
 
 nai(::Type{Complex{T}}) where {T<:Interval} = complex(nai(T), nai(T))
 nai(x::Complex{<:Interval}) = complex(nai(real(x)), nai(imag(x)))

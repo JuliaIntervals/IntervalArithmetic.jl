@@ -38,7 +38,7 @@ end
     @test isequal_interval(interval(IrrationalConstants.twoπ), interval(6.283185307179586, 6.283185307179587))
     @test isequal_interval(interval(IrrationalConstants.loghalf), interval(-0.6931471805599454, -0.6931471805599453))
     @test isequal_interval(interval(Float32, IrrationalConstants.sqrt2), interval(Float32, 1.4142135f0, 1.4142137f0))
-    @test isequal_interval(interval(Rational{Int}, IrrationalConstants.sqrt2), interval(54608393//38613965, 77227930//54608393))
+    @test isequal_interval(interval(Rational{Int}, IrrationalConstants.sqrt2), interval(1592262918131443//1125899906842624, 6369051672525773//4503599627370496))
 end
 
 @testset "All exported constants and bound types" begin
@@ -54,12 +54,6 @@ end
         end
 
         for T ∈ InteractiveUtils.subtypes(Signed)
-            @test in_interval(irr, interval(Rational{T}, irr)) broken = (irr == IrrationalConstants.invsqrt2π && T == Int8 && VERSION < v"1.14-")
-        end
-
-        irr < 0 && continue
-
-        for T ∈ InteractiveUtils.subtypes(Unsigned)
             @test in_interval(irr, interval(Rational{T}, irr))
         end
     end

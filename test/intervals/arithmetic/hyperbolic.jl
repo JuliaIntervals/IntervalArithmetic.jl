@@ -245,3 +245,10 @@ end
         @test issubset_interval(x, cosh(acosh(x)))
     end
 end
+
+@testset "complex asech and acoth on their cut follow Base" begin
+    for (f, x) ∈ ((asech, -2.0), (asech, -0.5), (asech, 2.0), (acoth, -0.5), (acoth, 0.5))
+        w, r = f(complex(x, 0.0)), f(complex(interval(x), interval(0)))
+        @test in_interval(real(w), real(r)) & in_interval(imag(w), imag(r))
+    end
+end
