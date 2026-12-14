@@ -110,13 +110,16 @@ end
             T(nextfloat(sqrt(Float64(T(2)))), RoundUp)
     end
     @test _fround(sqrt, IntervalRounding{:ulp}(), 2.0, RoundDown) === prevfloat(sqrt(2.0))
-    for f ∈ (sin, exp, tanh, sinpi)
-        lo, hi = _fround(f, IntervalRounding{:ulp}(), Float16(0.3), RoundDown), _fround(f, IntervalRounding{:ulp}(), Float16(0.3), RoundUp)
-        @test lo isa Float16 && lo < f(big(Float16(0.3))) < hi
-    end
-    for f ∈ (^, atan)
-        lo, hi = _fround(f, IntervalRounding{:ulp}(), Float16(0.3), Float16(1.5), RoundDown), _fround(f, IntervalRounding{:ulp}(), Float16(0.3), Float16(1.5), RoundUp)
-        @test lo isa Float16 && lo < f(big(Float16(0.3)), big(Float16(1.5))) < hi
+    # CoreMath ships no library for 32-bit systems
+    if isdefined(CoreMath, :libcoremath)
+        for f ∈ (sin, exp, tanh, sinpi)
+            lo, hi = _fround(f, IntervalRounding{:ulp}(), Float16(0.3), RoundDown), _fround(f, IntervalRounding{:ulp}(), Float16(0.3), RoundUp)
+            @test lo isa Float16 && lo < f(big(Float16(0.3))) < hi
+        end
+        for f ∈ (^, atan)
+            lo, hi = _fround(f, IntervalRounding{:ulp}(), Float16(0.3), Float16(1.5), RoundDown), _fround(f, IntervalRounding{:ulp}(), Float16(0.3), Float16(1.5), RoundUp)
+            @test lo isa Float16 && lo < f(big(Float16(0.3)), big(Float16(1.5))) < hi
+        end
     end
 end
 
