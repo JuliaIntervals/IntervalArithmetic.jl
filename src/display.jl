@@ -138,39 +138,19 @@ end
 
 function _str_repr(x::Complex{Interval{T}}, format::Symbol) where {T<:NumTypes}
     # `format` is either `:infsup`, `:midpoint` or `:full`
-    str_imag = _str_repr(imag(x), format)
-    if format === :full
-        if !isthinzero(imag(x)) && sup(imag(x)) ≤ 0 && !isempty_interval(imag(x))
-            c1, c2 = split(str_imag, ", "; limit = 2)
-            l = findfirst('-', c1)
-            ll = ifelse(occursin(',', c2), findfirst(',', c2), findfirst(')', c2))
-            return string(_str_repr(real(x), format), " - im*", view(c1, 1:l-1), view(c2, 1+!iszero(sup(imag(x))):ll-1), ", ", view(c1, l+1:lastindex(c1)), view(c2, ll:lastindex(c2)))
-        else
-            return string(_str_repr(real(x), format), " + im*", str_imag)
-        end
-    elseif format === :midpoint
-        str_real = _str_repr(real(x), format)
-        if !startswith(str_real, '(')
-            str_real = string('(', str_real, ')')
-        end
-        if !startswith(str_imag, '(')
-            str_imag = string('(', str_imag, ')')
-        end
-        startswith(str_imag, "(-") && return string(str_real, " - im*(", view(str_imag, 3:lastindex(str_imag)))
-        return string(str_real, " + im*", str_imag)
-    else
-        if !isthinzero(imag(x)) && sup(imag(x)) ≤ 0 && !isempty_interval(imag(x))
-            c1, c2 = split(str_imag, ", ")
-            l = findfirst(t -> (t == ']') | (t == ')'), c2)
-            return string(_str_repr(real(x), format), " - im*", _flipl(c2[l]), view(c2, 1+!iszero(sup(imag(x))):l-1), ", ", view(c1, 3:lastindex(c1)), _flipr(c1[1]), view(c2, l+1:lastindex(c2)))
-        else
-            return string(_str_repr(real(x), format), " + im*", str_imag)
-        end
+    re, im = reim(x)
+    # a negative imaginary part is displayed as `- im*` its opposite
+    neg = !isnai(im) && !isempty_interval(im) && (format === :midpoint ?
+        first(_display_midpoint_radius(im.bareinterval, display_options.sigdigits)) < 0 :
+        !isthinzero(im) & (sup(im) ≤ 0))
+    str_real = _str_repr(re, format)
+    str_imag = _str_repr(neg ? -im : im, format)
+    if format === :midpoint
+        startswith(str_real, '(') || (str_real = string('(', str_real, ')'))
+        startswith(str_imag, '(') || (str_imag = string('(', str_imag, ')'))
     end
+    return string(str_real, ifelse(neg, " - im*", " + im*"), str_imag)
 end
-
-_flipl(char) = ifelse(char == ']', '[', '(')
-_flipr(char) = ifelse(char == '[', ']', ')')
 
 #
 
@@ -189,204 +169,113 @@ end
 
 #
 
-function _str_basic_repr(a::BareInterval{<:FloatNumType}, format::Symbol)
+function _str_basic_repr(a::BareInterval{T}, format::Symbol) where {T<:NumTypes}
     # `format` is either `:infsup`, `:midpoint` or `:full`
     isempty_interval(a) && return "∅"
     lo, hi = bounds(a) # do not use `inf(a)` to avoid `-0.0`
     sigdigits = display_options.sigdigits
     if format === :full
-        str_lo = string(lo)
-        # str_lo = ifelse(lo ≥ 0, string('+', str_lo), str_lo)
-        str_hi = string(hi)
-        # str_hi = ifelse(hi ≥ 0, string('+', str_hi), str_hi)
-        return string(str_lo, ", ", str_hi)
+        return string(repr(lo), ", ", repr(hi))
     elseif format === :midpoint
-        m_d, r_d = _display_midpoint_radius(a, sigdigits)
-        str_m = _round_string(m_d, sigdigits)
-        # str_m = ifelse(m_d ≥ 0, string('+', str_m), str_m)
-        output = string(str_m, " ± ", _round_string(r_d, sigdigits))
-        return replace(output, "Inf" => '∞')
+        m, r = _display_midpoint_radius(a, sigdigits)
+        return string(_round_string(m, sigdigits), " ± ", isfinite(r) ? _round_string(r, sigdigits, RoundUp) : '∞')
     else
-        str_lo = _round_string(lo, sigdigits, RoundDown)
-        # str_lo = ifelse(lo ≥ 0, string('+', str_lo), str_lo)
-        str_hi = _round_string(hi, sigdigits, RoundUp)
-        # str_hi = ifelse(hi ≥ 0, string('+', str_hi), str_hi)
-        output = string('[', str_lo, ", ", str_hi, ']')
-        return replace(output, "Inf]" => "∞)", "[-Inf" => "(-∞")
-    end
-end
-
-function _str_basic_repr(a::BareInterval{Float32}, format::Symbol)
-    # `format` is either `:infsup`, `:midpoint` or `:full`
-    isempty_interval(a) && return "∅"
-    lo, hi = bounds(a) # do not use `inf(a)` to avoid `-0.0`
-    sigdigits = display_options.sigdigits
-    if format === :full
-        str_lo = string(lo)
-        str_lo = replace(string(str_lo, "f0"), "NaNf0" => "NaN32", "Inff0" => "Inf32")
-        if contains(str_lo, 'e')
-            str_lo = replace(str_lo, 'e' => 'f', "f0" => "")
-        end
-        # str_lo = ifelse(lo ≥ 0, string('+', str_lo), str_lo)
-        str_hi = string(hi)
-        str_hi = replace(string(str_hi, "f0"), "NaNf0" => "NaN32", "Inff0" => "Inf32")
-        if contains(str_hi, 'e')
-            str_hi = replace(str_hi, 'e' => 'f', "f0" => "")
-        end
-        # str_hi = ifelse(hi ≥ 0, string('+', str_hi), str_hi)
-        return string(str_lo, ", ", str_hi)
-    elseif format === :midpoint
-        m_d, r_d = _display_midpoint_radius(a, sigdigits)
-        str_m = _round_string(m_d, sigdigits)
-        str_m = replace(string(str_m, "f0"), "NaNf0" => "NaN32", "Inff0" => "Inf32")
-        if contains(str_m, 'e')
-            str_m = replace(str_m, 'e' => 'f', "f0" => "")
-        end
-        # str_m = ifelse(m_d ≥ 0, string('+', str_m), str_m)
-        str_r = _round_string(r_d, sigdigits)
-        str_r = replace(string(str_r, "f0"), "NaNf0" => "NaN32", "Inff0" => "Inf32")
-        if contains(str_r, 'e')
-            str_r = replace(str_r, 'e' => 'f', "f0" => "")
-        end
-        return string(str_m, " ± ", str_r)
-    else
-        str_lo = _round_string(lo, sigdigits, RoundDown)
-        str_lo = replace(string('[', str_lo, "f0"), "NaNf0" => "NaN32", "[-Inff0" => "(-∞")
-        if contains(str_lo, 'e')
-            str_lo = replace(str_lo, 'e' => 'f', "f0" => "")
-        end
-        # str_lo = ifelse(lo ≥ 0, string('+', str_lo), str_lo)
-        str_hi = _round_string(hi, sigdigits, RoundUp)
-        str_hi = replace(string(str_hi, "f0]"), "NaNf0" => "NaN32", "Inff0]" => "∞)")
-        if contains(str_hi, 'e')
-            str_hi = replace(str_hi, 'e' => 'f', "f0" => "")
-        end
-        # str_hi = ifelse(hi ≥ 0, string('+', str_hi), str_hi)
+        str_lo = isfinite(lo) ? string('[', _round_string(lo, sigdigits, RoundDown)) : "(-∞"
+        str_hi = isfinite(hi) ? string(_round_string(hi, sigdigits, RoundUp), ']') : "∞)"
         return string(str_lo, ", ", str_hi)
     end
 end
-
-function _str_basic_repr(a::BareInterval{Float16}, format::Symbol)
-    # `format` is either `:infsup`, `:midpoint` or `:full`
-    isempty_interval(a) && return "∅"
-    lo, hi = bounds(a) # do not use `inf(a)` to avoid `-0.0`
-    sigdigits = display_options.sigdigits
-    if format === :full
-        str_lo = string(lo)
-        # str_lo = ifelse(lo ≥ 0, string('+', str_lo), str_lo)
-        str_hi = string(hi)
-        # str_hi = ifelse(hi ≥ 0, string('+', str_hi), str_hi)
-        output = string("Float16(", str_lo, "), Float16(", str_hi, ')')
-        return replace(output, "Float16(NaN)" => "NaN16", "Float16(-Inf)" => "-Inf16", "Float16(Inf)" => "Inf16")
-    elseif format === :midpoint
-        m_d, r_d = _display_midpoint_radius(a, sigdigits)
-        str_m = _round_string(m_d, sigdigits)
-        # str_m = ifelse(m_d ≥ 0, string('+', str_m), str_m)
-        output = string("Float16(", str_m, ") ± Float16(", _round_string(r_d, sigdigits), ')')
-        return replace(output, "Float16(NaN)" => "NaN16", "Float16(Inf)" => '∞')
-    else
-        str_lo = _round_string(lo, sigdigits, RoundDown)
-        # str_lo = ifelse(lo ≥ 0, string('+', str_lo), str_lo)
-        str_hi = _round_string(hi, sigdigits, RoundUp)
-        # str_hi = ifelse(hi ≥ 0, string('+', str_hi), str_hi)
-        output = string("[Float16(", str_lo, "), Float16(", str_hi, ")]")
-        return replace(output, "Float16(NaN)" => "NaN16", "[Float16(-Inf)" => "(-∞", "Float16(Inf)]" => "∞)")
-    end
-end
-
-function _str_basic_repr(a::BareInterval{<:RatNumType}, format::Symbol)
-    # `format` is either `:infsup`, `:midpoint` or `:full`
-    isempty_interval(a) && return "∅"
-    if format === :midpoint
-        m = mid(a)
-        str_m = string(m)
-        # str_m = ifelse(m ≥ 0, string('+', str_m), str_m)
-        output = string(str_m, " ± ", radius(a))
-        return replace(output, "1//0" => '∞')
-    else
-        lo, hi = bounds(a) # do not use `inf(a)` to avoid `-0.0`
-        str_lo = string(lo)
-        # str_lo = ifelse(lo ≥ 0, string('+', str_lo), str_lo)
-        str_hi = string(hi)
-        # str_hi = ifelse(hi ≥ 0, string('+', str_hi), str_hi)
-        output = string(str_lo, ", ", str_hi)
-        format === :full && return output
-        output = string('[', output, ']')
-        return replace(output, "1//0]" => "∞)", "[-1//0" => "(-∞")
-    end
-end
-
-# truncate to the prescribed significant digits
-
-function _round_string(x::AbstractFloat, sigdigits::Int)
-    !isfinite(x) && return string(x)
-    max_sig_digits = _count_sigdigits(string(x)) # cap, e.g. `0.1` gives `"0.1"` rather than expanding
-    ndigits = min(sigdigits, max_sig_digits)
-    str = Printf.@sprintf("%.*g", ndigits, x) # round to nearest, no-op if 3-arg `_round_string` was called before
-    occursin(r"[eE]", str) && return replace(str, r"^([+-]?\d+)(?=[eE])" => s"\1.0", r"([eE][+-])0+(\d+)" => s"\1\2")
-    !occursin(r"\.", str) && return str * ".0"
-    return str
-end
-
-# print as Julia Base whenever the shortest representation fits within `sigdigits`
-function _round_string(x::AbstractFloat, sigdigits::Int, mode::RoundingMode)
-    _count_sigdigits(string(x)) ≤ sigdigits && return _round_string(x, sigdigits)
-    y = round(x, mode; sigdigits = sigdigits)
-    isinf(y) && return _round_string(x, _count_sigdigits(string(x)))
-    return _round_string(y, sigdigits)
-end
-
-_count_sigdigits(s::AbstractString) = length(replace(split(s, r"[eE]")[1], '-' => "", '.' => "", r"^0+" => ""))
 
 # compute display values `(m_d, r_d)` for the midpoint format such that
-# `[m_d - r_d, m_d + r_d]` encloses the original interval, both rounded to
-# `sigdigits` significant digits (`RoundNearest` for `m_d`, `RoundUp` for `r_d`)
+# `[m_d - r_d, m_d + r_d]` encloses the original interval. For floating-point
+# bounds, both are rounded to `sigdigits` significant digits (`RoundNearest`
+# for `m_d`, `RoundUp` for `r_d`)
+
+function _display_midpoint_radius(a::BareInterval{T}, ::Int) where {T<:RatNumType}
+    lo, hi = _rational(inf(a)), _rational(sup(a)) # `mid` and `radius` may overflow
+    isbounded(a) && return (lo + hi) / 2, (hi - lo) / 2
+    # there is no largest finite `Rational{BigInt}`: the finite bound is displayed
+    m = T === Rational{BigInt} ? ifelse(isfinite(lo), lo, ifelse(isfinite(hi), hi, zero(lo))) : _rational(mid(a))
+    return m, oftype(lo, 1//0)
+end
 
 function _display_midpoint_radius(a::BareInterval{<:FloatNumType}, sigdigits::Int)
-    m = mid(a)
-    r = radius(a)
-    isfinite(m) || return m, r
-    m_d = round(m, RoundNearest; sigdigits = sigdigits)
-    isfinite(r) || return m_d, r
-    if m_d == m
-        r_d = round(r, RoundUp; sigdigits = sigdigits)
+    m_d = _round_sigdigits(mid(a), sigdigits, RoundNearest)
+    isbounded(a) || return m_d, radius(a)
+    lo, hi = bounds(a)
+    diff_hi = sup(bareinterval(hi) - bareinterval(m_d))
+    diff_lo = sup(bareinterval(m_d) - bareinterval(lo))
+    return m_d, _round_sigdigits(max(diff_hi, diff_lo), sigdigits, RoundUp)
+end
+
+# The number displayed for `x`: `x` itself if Julia Base displays it within `sigdigits`
+# significant digits, otherwise `x` rounded to `sigdigits` significant digits in the
+# direction `r`
+
+_round_string(x::Rational, ::Int, ::RoundingMode = RoundNearest) = string(x)
+
+function _round_string(x::T, sigdigits::Int, r::RoundingMode = RoundNearest) where {T<:AbstractFloat}
+    isfinite(x) || return string(x)
+    d, p = _decimal(x, sigdigits, r)
+    str = _str_digits(rstrip(string(abs(d)), '0'), ndigits(d) - 1 + p, sigdigits)
+    return _str_numtype(T, ifelse(d < 0, string('-', str), str))
+end
+
+# `d₁.d₂… × 10^k` as the C format `%.{sigdigits}g`, with at least one digit after the decimal
+# point; `mark` follows the digits
+function _str_digits(digits::AbstractString, k::Int, sigdigits::Int, mark::String = "")
+    isempty(digits) && return "0.0"
+    if k < -4 || k ≥ sigdigits
+        return string(digits[1], '.', length(digits) > 1 ? digits[2:end] : '0', mark, 'e', k)
+    elseif k < 0
+        return string("0.", '0'^(-k - 1), digits, mark)
     else
-        lo, hi = bounds(a)
-        diff_hi = sup(bareinterval(hi) - bareinterval(m_d))
-        diff_lo = sup(bareinterval(m_d) - bareinterval(lo))
-        r_required = max(diff_hi, diff_lo)
-        r_d = ifelse(isfinite(r_required), round(r_required, RoundUp; sigdigits = sigdigits), r_required)
+        return string(rpad(digits, k + 1, '0')[1:k+1], '.', length(digits) > k + 1 ? digits[k+2:end] : '0', mark)
     end
-    return m_d, r_d
+end
+
+_str_numtype(::Type{<:Union{Float64,BigFloat}}, str) = str
+_str_numtype(::Type{Float32}, str) = 'e' ∈ str ? replace(str, 'e' => 'f') : string(str, "f0")
+_str_numtype(::Type{Float16}, str) = string("Float16(", str, ')')
+
+_round_sigdigits(x::AbstractFloat, sigdigits::Int, r::RoundingMode) =
+    isfinite(x) ? _literal(x, _decimal(x, sigdigits, r)...) : x
+
+# the value of the literal `d * 10^p` displayed for `x`
+_literal(x::BigFloat, d::BigInt, p::Int) = parse(BigFloat, string(d, 'e', p); precision = precision(x))
+_literal(::T, d::BigInt, p::Int) where {T<:Base.IEEEFloat} = T(parse(ifelse(T === Float16, Float64, T), string(d, 'e', p)))
+
+# the number displayed for `x`, as `d * 10^p`
+function _decimal(x::T, sigdigits::Int, r::RoundingMode) where {T<:AbstractFloat}
+    mantissa, exponent... = split(string(x), 'e')
+    digits = replace(mantissa, '.' => "")
+    d = parse(BigInt, digits)
+    p = sum(t -> parse(Int, t), exponent; init = 0) - (length(mantissa) - findfirst('.', mantissa))
+    length(rstrip(lstrip(digits, ['-', '0']), '0')) ≤ sigdigits && return d, p
+    for mode ∈ (RoundNearest, r) # a literal whose value is `x`, otherwise `x` rounded
+        d_r, p_r = _digits(x, sigdigits, mode)
+        # the rounded number must be representable
+        T <: Base.IEEEFloat && abs(d_r) * (big(10)//1)^p_r > floatmax(T) && continue
+        (mode === r || _literal(x, d_r, p_r) == x) && return d_r, p_r
+    end
+    return d, p
+end
+
+# `(d, p)` such that `d * 10^p` is `x` rounded to `n` significant digits in the direction `r`
+function _digits(x::AbstractFloat, n::Int, r::RoundingMode)
+    buffer = Vector{UInt8}(undef, n + 2)
+    e = Ref{Clong}()
+    @ccall Base.MPFR.libmpfr.mpfr_get_str(
+            buffer::Ptr{UInt8},
+            e::Ref{Clong},
+            10::Cint,
+            n::Csize_t,
+            BigFloat(x; precision = precision(x))::Ref{BigFloat},
+            r::Base.MPFR.MPFRRoundingMode
+        )::Ptr{UInt8}
+    return parse(BigInt, unsafe_string(pointer(buffer))), e[] - n
 end
 
 #
 
-function _subscriptify(n::Integer)
-    if 0 ≤ n ≤ 9
-        return _subscript_digit(n)
-    else
-        len = ndigits(n)
-        x = Vector{Char}(undef, len)
-        i = 0
-        while n > 0
-            n, d = divrem(n, 10)
-            x[len-i] = _subscript_digit(d)
-            i += 1
-        end
-        return join(x)
-    end
-end
-
-function _subscript_digit(i::Integer)
-    i == 0 && return '₀'
-    i == 1 && return '₁'
-    i == 2 && return '₂'
-    i == 3 && return '₃'
-    i == 4 && return '₄'
-    i == 5 && return '₅'
-    i == 6 && return '₆'
-    i == 7 && return '₇'
-    i == 8 && return '₈'
-    return '₉'
-end
+_subscriptify(n::Integer) = map(c -> c + ('₀' - '0'), string(n))

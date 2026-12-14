@@ -14,17 +14,17 @@ An `ExactReal` is constructed by wrapping the value with [`exact`](@ref).
     For example, `exact(0.1)` implies that the user knows that ``0.1`` can
     not be represented exactly as a binary number, and that they are using a
     slightly different number than ``0.1``.
-    To help identify the binary number, `ExactReal` is displayed without any
-    rounding up to 2000 decimals.
+    To help identify the binary number, `ExactReal` is displayed with the first
+    digits of its value, without any rounding, followed by `…` if there are
+    more.
 
     ```julia
     julia> exact(0.1)
-    ExactReal{Float64}(0.1000000000000000055511151231257827021181583404541015625)
+    ExactReal{Float64}(0.10000000000000000555…)
     ```
 
     In case of doubt, [`has_exact_display`](@ref) can be use to check if the
-    string representation of a `Real` is equal to its binary value (up to 2000
-    decimals).
+    string representation of a `Real` is equal to its binary value.
 
 See also: [`exact`](@ref) and [`@exact`](@ref).
 
@@ -181,8 +181,17 @@ Base.show(io::IO, ::MIME"text/plain", x::ExactReal{T}) where {T<:AbstractFloat} 
 
 _str_repr(x::ExactReal) = string(x.value)
 
-_str_repr(x::ExactReal{T}) where {T<:AbstractFloat} =
-    Base.Ryu.writefixed(x.value, 2000, false, false, false, UInt8('.'), true)
+# the first digits of the value, followed by `…` if there are more
+function _str_repr(x::ExactReal{T}) where {T<:AbstractFloat}
+    v = x.value
+    isfinite(v) || return string(v)
+    n = ceil(Int, precision(v) * log10(2)) + 4 # a few more digits than what identifies `v`
+    d, p = _digits(v, n, RoundToZero)
+    isexact = (d, p) == _digits(v, n, RoundFromZero)
+    digits = string(abs(d))
+    str = _str_digits(isexact ? rstrip(digits, '0') : digits, ndigits(d) - 1 + p, 6, isexact ? "" : "…")
+    return ifelse(signbit(v), string('-', str), str)
+end
 
 # always exact
 
@@ -348,10 +357,16 @@ Base.:\(x::ExactReal{T}, y::BareInterval{T}) where {T<:NumTypes} = y / x
 """
     has_exact_display(x::Real)
 
-Determine if the display of `x` up to 2000 decimals is equal to the bitwise
+Determine if the number displayed by Julia for `x` is equal to the bitwise
 value of `x`. This is famously not true for the float displayed as `0.1`.
 """
-has_exact_display(x::Real) = !isfinite(x) || string(x) == _str_repr(exact(x)) # `Inf` and `NaN` display as themselves
+has_exact_display(x::Real) = true
+
+function has_exact_display(x::AbstractFloat)
+    isfinite(x) || return true # `Inf` and `NaN` display as themselves
+    d, p = _decimal(x, typemax(Int), RoundNearest) # the number displayed by Julia
+    return d * (big(10)//1)^p == _rational(x)
+end
 
 #
 
@@ -368,17 +383,17 @@ macro allows defining generic functions, seamlessly accepting both `Number` and
     For example, `exact(0.1)` implies that the user knows that ``0.1`` can
     not be represented exactly as a binary number, and that they are using a
     slightly different number than ``0.1``.
-    To help identify the binary number, `ExactReal` is displayed without any
-    rounding up to 2000 decimals.
+    To help identify the binary number, `ExactReal` is displayed with the first
+    digits of its value, without any rounding, followed by `…` if there are
+    more.
 
     ```julia
     julia> exact(0.1)
-    ExactReal{Float64}(0.1000000000000000055511151231257827021181583404541015625)
+    ExactReal{Float64}(0.10000000000000000555…)
     ```
 
     In case of doubt, [`has_exact_display`](@ref) can be use to check if the
-    string representation of a `Real` is equal to its binary value (up to 2000
-    decimals).
+    string representation of a `Real` is equal to its binary value.
 
 See also: [`ExactReal`](@ref) and [`exact`](@ref).
 

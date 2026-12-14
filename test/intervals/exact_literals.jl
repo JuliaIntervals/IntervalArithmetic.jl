@@ -27,7 +27,12 @@ using IntervalArithmetic
 end
 
 @testset "Display" begin
-    @test repr(exact(0.1)) == "ExactReal{Float64}(0.1000000000000000055511151231257827021181583404541015625)"
+    @test repr(exact(0.1)) == "ExactReal{Float64}(0.10000000000000000555…)"
+    @test repr(exact(0.3)) == "ExactReal{Float64}(0.29999999999999998889…)" # truncated, not rounded
+    @test repr(exact(-0.5)) == "ExactReal{Float64}(-0.5)"
+    @test repr(exact(1e22)) == "ExactReal{Float64}(1.0e22)"
+    @test repr(exact(5e-324)) == "ExactReal{Float64}(4.9406564584124654417…e-324)"
+    @test repr(exact(0.1f0)) == "ExactReal{Float32}(0.100000001490…)"
     @test repr("text/plain", exact(0.1)) == repr(exact(0.1))
     @test repr(exact(1//2)) == "ExactReal{Rational{$Int}}(1//2)"
     @test repr(exact(1)) == "ExactReal{$Int}(1)"
@@ -36,6 +41,8 @@ end
     @test !has_exact_display(0.1)
     @test has_exact_display(1)
     @test has_exact_display(1//3)
+    @test has_exact_display(1e22) & has_exact_display(1.0) & has_exact_display(Float16(1000)) & has_exact_display(big(1.5))
+    @test !has_exact_display(2.0^60) & !has_exact_display(big"0.1")
 end
 
 @testset "Utilities" begin
