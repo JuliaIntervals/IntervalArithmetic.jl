@@ -101,6 +101,15 @@ numtype(::Type{ExactReal{T}}) where {T<:Real} = numtype(T)
 Base.isequal(x::ExactReal, y::ExactReal) = isequal(x.value, y.value)
 # Base's `==` is `===`, false for equal `BigInt`, `BigFloat` or `0.0` and `-0.0`
 Base.:(==)(x::ExactReal, y::ExactReal) = _eq(x.value, y.value)
+Base.:<(x::ExactReal, y::ExactReal) = _lt(x.value, y.value)
+Base.:<=(x::ExactReal, y::ExactReal) = _le(x.value, y.value)
+# Base's fallbacks promote to the type of the plain number, which rounds
+for S ∈ (:Integer, :Rational, :AbstractFloat, :AbstractIrrational), (f, g) ∈ ((:(==), :_eq), (:<, :_lt), (:<=, :_le))
+    @eval begin
+        Base.$f(x::ExactReal, y::$S) = $g(x.value, y)
+        Base.$f(x::$S, y::ExactReal) = $g(x, y.value)
+    end
+end
 
 Base.isfinite(x::ExactReal) = isfinite(x.value)
 Base.isinteger(x::ExactReal) = isinteger(x.value)

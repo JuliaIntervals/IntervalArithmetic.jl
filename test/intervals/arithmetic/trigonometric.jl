@@ -671,6 +671,14 @@ end
     @test !isguaranteed(atan(interval(1, 2), 2.0))
 end
 
+@testset "atan with a plain number encloses it" begin
+    n = Int64(2)^53 + 1 # not a Float64
+    @test issubset_interval(atan(interval(2.0), interval(n)), atan(interval(2.0), n))
+    @test issubset_interval(atan(interval(n), interval(2.0)), atan(n, interval(2.0)))
+    @test issubset_interval(atan(interval(1//3), interval(1.0)), atan(1//3, interval(1.0)))
+    @test !isguaranteed(atan(interval(2.0), n)) & !isguaranteed(atan(1//3, interval(1.0)))
+end
+
 @testset "complex asec and acsc on their cut follow Base" begin
     for f ∈ (asec, acsc), x ∈ (-0.5, 0.5, 0.25)
         w, r = f(complex(x, 0.0)), f(complex(interval(x), interval(0)))

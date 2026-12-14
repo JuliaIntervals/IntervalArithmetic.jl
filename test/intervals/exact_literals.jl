@@ -478,3 +478,13 @@ end
     @test (exact(1) == exact(1.0)) & (exact(1//2) == exact(0.5)) & (exact(big(1.0)) == exact(1.0)) & (exact(1) != exact(2.0))
     @test !iszero(exact(π)) & !isone(exact(π))
 end
+
+@testset "ExactReal compared with a plain number" begin
+    n = Int64(2)^53 + 1
+    @test (exact(0.1) != 1//10) & (1//10 != exact(0.1)) & (1//10 < exact(0.1)) & !(exact(0.1) <= 1//10)
+    @test (exact(n) != 2.0^53) & (2.0^53 < exact(n)) & (exact(big(1)/3) != 1//3) & (exact(1//3) != 0.3333333333333333)
+    @test (exact(π) == π) & (π == exact(π)) & (exact(π) != big(π)) & (exact(ℯ) < π) & (exact(π) <= π) & !(exact(π) < π)
+    @test (exact(2) == 2) & (exact(0.5) == 1//2) & (exact(1) == true) & (exact(1) < Inf) & !(exact(1.0) < NaN)
+    @test (exact(1//10) < exact(0.1)) & !(exact(0.1) <= exact(1//10)) & (exact(n) > exact(2.0^53)) & (exact(ℯ) < exact(π)) & (exact(π) <= exact(π))
+    @test (max(exact(1), exact(2)) === exact(2)) & (min(exact(1.5), exact(2.0)) === exact(1.5))
+end

@@ -594,9 +594,14 @@ Base.atan(y::BareInterval{T}, x::BareInterval{T}) where {T<:RatNumType} = atan(f
 
 Base.atan(y::BareInterval, x::BareInterval) = atan(promote(y, x)...)
 
-# Base's `atan(::Real, ::Real)` calls `float`, which drops the exact label of an `ExactReal`
-Base.atan(y::Interval, x::ExactReal) = atan(promote(y, x)...)
-Base.atan(y::ExactReal, x::Interval) = atan(promote(y, x)...)
+# Base's `atan(::Real, ::Real)` calls `float`, which rounds a plain number and drops the
+# exact label of an `ExactReal`
+for S ∈ (:Integer, :Rational, :AbstractFloat, :AbstractIrrational, :ExactReal)
+    @eval begin
+        Base.atan(y::Interval, x::$S) = atan(promote(y, x)...)
+        Base.atan(y::$S, x::Interval) = atan(promote(y, x)...)
+    end
+end
 
 function Base.atan(y::Interval, x::Interval)
     by = bareinterval(y)

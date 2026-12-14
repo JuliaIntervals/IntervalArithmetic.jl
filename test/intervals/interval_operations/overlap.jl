@@ -103,3 +103,10 @@ end
     @test_throws MethodError overlap(z, z)
     @test_throws MethodError overlap([bareinterval(1, 2)], [bareinterval(1, 2)])
 end
+
+@testset "overlap with a BigFloat bound next to a rational bound" begin
+    p = BigFloat(30; precision = 300)
+    x, y = interval(BigFloat, p, nextfloat(p)), interval(30//1, 31//1)
+    @test (overlap(x, y) == Overlap.starts) & (overlap(y, x) == Overlap.started_by)
+    @test overlap(interval(BigFloat, prevfloat(p), p), y) == Overlap.meets
+end

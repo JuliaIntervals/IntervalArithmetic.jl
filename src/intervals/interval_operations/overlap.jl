@@ -41,19 +41,20 @@ function overlap(x::BareInterval, y::BareInterval)
     isempty_interval(y) && return Overlap.second_empty
 
     # states with both intervals non-empty
-    sup(x) < inf(y) && return Overlap.before
-    (inf(x) != sup(x)) & (inf(y) != sup(y)) & (sup(x) == inf(y)) && return Overlap.meets
-    (inf(x) < inf(y)) & (sup(x) < sup(y)) & (sup(x) > inf(y)) && return Overlap.overlaps
-    (inf(x) == inf(y)) & (sup(x) < sup(y)) && return Overlap.starts
-    (inf(y) < inf(x)) & (sup(x) < sup(y)) && return Overlap.contained_by
-    (inf(y) < inf(x)) & (sup(x) == sup(y)) && return Overlap.finishes
-    isequal_interval(x, y) && return Overlap.equals
-    (inf(x) < inf(y)) & (sup(x) == sup(y)) && return Overlap.finished_by
-    (inf(y) > inf(x)) & (sup(x) > sup(y)) && return Overlap.contains
-    (inf(x) == inf(y)) & (sup(x) > sup(y)) && return Overlap.started_by
-    (inf(x) > inf(y)) & (sup(x) > sup(y)) & (inf(x) < sup(y)) && return Overlap.overlapped_by
-    (inf(x) != sup(x)) & (inf(y) != sup(y)) & (inf(x) == sup(y)) && return Overlap.met_by
-    (sup(y) < sup(x)) && return Overlap.after
+    xlo, xhi, ylo, yhi = inf(x), sup(x), inf(y), sup(y)
+    _lt(xhi, ylo) && return Overlap.before
+    (xlo != xhi) & (ylo != yhi) & _eq(xhi, ylo) && return Overlap.meets
+    _lt(xlo, ylo) & _lt(xhi, yhi) & _lt(ylo, xhi) && return Overlap.overlaps
+    _eq(xlo, ylo) & _lt(xhi, yhi) && return Overlap.starts
+    _lt(ylo, xlo) & _lt(xhi, yhi) && return Overlap.contained_by
+    _lt(ylo, xlo) & _eq(xhi, yhi) && return Overlap.finishes
+    _eq(xlo, ylo) & _eq(xhi, yhi) && return Overlap.equals
+    _lt(xlo, ylo) & _eq(xhi, yhi) && return Overlap.finished_by
+    _lt(xlo, ylo) & _lt(yhi, xhi) && return Overlap.contains
+    _eq(xlo, ylo) & _lt(yhi, xhi) && return Overlap.started_by
+    _lt(ylo, xlo) & _lt(yhi, xhi) & _lt(xlo, yhi) && return Overlap.overlapped_by
+    (xlo != xhi) & (ylo != yhi) & _eq(xlo, yhi) && return Overlap.met_by
+    return Overlap.after
 end
 
 function overlap(x::Interval, y::Interval)
