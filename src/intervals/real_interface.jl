@@ -216,8 +216,9 @@ end
 Base.in(::Interval, ::Interval) =
     throw(ArgumentError("`in` is purposely not supported for intervals. See instead `in_interval`"))
 
-Base.isempty(::Interval) =
-    throw(ArgumentError("`isempty` is purposely not supported for intervals. See instead `isempty_interval`"))
+# `isempty` is the set answer: an interval contains no points exactly when it is the empty interval
+Base.isempty(x::Interval) = isempty_interval(x)
+Base.isempty(x::BareInterval) = isempty_interval(x)
 
 Base.isapprox(::Interval, ::Interval) =
     throw(ArgumentError("`isapprox` is purposely not supported for intervals"))
