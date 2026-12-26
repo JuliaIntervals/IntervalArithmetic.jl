@@ -314,6 +314,20 @@ end
     @test in_interval(big(1)/big(3), bareinterval(BigFloat, 0, 1))
 end
 
+@testset "isempty agrees with isempty_interval" begin
+    # `isempty` is the set answer rather than an error: a set with no points is empty
+    @test !isempty(interval(3, 4))
+    @test isempty(emptyinterval())
+    @test !isempty(bareinterval(3, 4))
+    @test isempty(emptyinterval(BareInterval{Float64}))
+    for x in (interval(3, 4), interval(-Inf, Inf), emptyinterval(), interval(0, 0))
+        @test isempty(x) == isempty_interval(x)
+    end
+    for x in (bareinterval(3, 4), entireinterval(BareInterval{Float64}), emptyinterval(BareInterval{Float64}))
+        @test isempty(x) == isempty_interval(x)
+    end
+end
+
 @testset "isempty_interval and isentire_interval" begin
     @test isempty_interval(emptyinterval(BareInterval{Float64}))
     @test isempty_interval(IntervalArithmetic._unsafe_bareinterval(Float64, typemax(Float64), typemin(Float64)))
