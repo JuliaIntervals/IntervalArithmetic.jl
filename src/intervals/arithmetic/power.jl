@@ -112,6 +112,10 @@ Base.:^(x::BareInterval, n::ExactReal{<:Integer}) = _select_pown(x, n.value)
 Base.:^(x::BareInterval, y::ExactReal) = x ^ BareInterval(y)
 Base.:^(x::ExactReal, y::BareInterval) = BareInterval(x) ^ y
 
+# `BareInterval` has no `convert` method for scalar exponents.
+Base.:^(x::BareInterval, n::Integer) = ^(x, n//one(n))
+Base.:^(x::BareInterval, y::Rational) = ^(x, bareinterval(typeof(y), y))
+
 # power for complex intervals
 # See Improve power of complex intervals #745 for a description of the algorithm
 # as for real intervals, a thin integer `y` gives `x -> x^y`; otherwise `x ^ y` is
@@ -186,6 +190,7 @@ Base.:^(x::Complex{Interval{T}}, y::Interval{T}) where {T<:NumTypes} = x ^ compl
 Base.:^(x::Complex{<:Interval}, n::Bool) = x ^ (n//one(n))
 
 # overwrite behaviour for small integer powers from https://github.com/JuliaLang/julia/pull/24240
+Base.literal_pow(::typeof(^), x::BareInterval, ::Val{n}) where {n} = _select_pown(x, n)
 Base.literal_pow(::typeof(^), x::Interval, ::Val{n}) where {n} = _select_pown(x, n)
 Base.literal_pow(::typeof(^), x::Complex{<:Interval}, ::Val{n}) where {n} = _select_pown(x, n)
 
