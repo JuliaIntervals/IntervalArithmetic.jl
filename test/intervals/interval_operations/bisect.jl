@@ -231,6 +231,19 @@ end
     @test all(box -> isempty_interval(box[1]), v)
 end
 
+@testset "mince a view of a box" begin
+    for make ∈ (bareinterval, interval)
+        box = [make(0, 2), make(4, 6), make(8, 12)]
+        x = view(box, 1:2:3)
+        @test isequal(mince(x, 2), mince(collect(x), 2))
+        parts = mince(x, (1, 2))
+        @test isequal(parts, [[make(0, 2), make(8, 10)], [make(0, 2), make(10, 12)]])
+        parts[1][1] = make(1)
+        @test isequal_interval(parts[2][1], box[1])
+        @test isequal_interval(box[1], make(0, 2))
+    end
+end
+
 @testset "mince! monotonicity and resizing" begin
     # `LinRange` interpolation is not monotone in floating-point arithmetic
     for (x, n) ∈ ((bareinterval(1.0, nextfloat(1.0)), 13), (bareinterval(0.1, 0.3), 7),

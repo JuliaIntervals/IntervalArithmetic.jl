@@ -49,6 +49,9 @@ mince(x::Interval{T}, n::Integer) where {T<:NumTypes} = mince!(Vector{Interval{T
 
 mince(x::AbstractVector, n::NTuple{N,Integer}) where {N} = mince!(Vector{typeof(x)}(undef, prod(n)), x, n)
 
+# The boxes allocated by mince! are independent arrays, not views of the input.
+mince(x::SubArray{T,1}, n::NTuple{N,Integer}) where {T,N} = mince!(Vector{Vector{T}}(undef, prod(n)), x, n)
+
 mince(x::AbstractVector, n::Integer) = mince(x, ntuple(_ -> n, length(x)))
 
 # an infinite diameter cannot be divided in equal parts: interpolating between
